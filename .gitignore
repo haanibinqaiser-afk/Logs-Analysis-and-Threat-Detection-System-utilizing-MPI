@@ -1,15 +1,4 @@
-# build output
-out/
-build/
-dist/
-release/
-*.class
-
 # created when LTDE runs
 timing_logs/
 watch/
 real_samples/*_x*.log
-
-# local files
-backup_old_version.zip
-File1.java
