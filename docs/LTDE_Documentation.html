@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LTDE Documentation</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE: a clear project manual for a university PDC course - calm, complete, easy to read.
+   IDEA: a printed lab manual: numbered chapters, one diagram of the MPI round, reference tables at the back.
+   PICTURE: the system diagram (SOC server, agents, Bcast/Scatter/Gather) drawn in SVG near the top.
+   COLOUR and TYPE: white paper / deep ink, one blue accent; Space Grotesk headings, Inter text, JetBrains Mono code.
+   LAYOUT: one reading column up to 960px, chapter links row, tables in scroll boxes. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0f141c);--panel:light-dark(#f5f7fb,#18202b);--ink:light-dark(#18212f,#e6ebf2);
+  --muted:light-dark(#5b6678,#9aa6b7);--line:light-dark(#dfe4ec,#2a3442);--accent:light-dark(#2459d6,#6d9bff);
+  --soft:light-dark(#eaf0fd,#1d2a44);--code:light-dark(#eef1f6,#212b38);--warn:light-dark(#9a3412,#fdba74)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Inter","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:960px;margin:0 auto;padding:32px max(16px,env(safe-area-inset-left,0px)) 90px max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:"Space Grotesk","Segoe UI",sans-serif;line-height:1.15;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,48px);margin:6px 0 8px}
+h2{font-size:28px;margin:46px 0 12px;padding-top:14px;border-top:1px solid var(--line)}
+h3{font-size:19px;margin:26px 0 8px}
+p,li{max-width:72ch}
+a{color:var(--accent)}
+code,.mono{font-family:"JetBrains Mono",Consolas,monospace;font-size:.86em}
+code{background:var(--code);padding:1px 5px;border-radius:5px}
+pre{overflow-x:auto;background:var(--code);border-radius:10px;padding:14px 16px;font:13px/1.55 "JetBrains Mono",Consolas,monospace}
+.sub{color:var(--muted);font-size:17px;max-width:70ch}
+.meta{display:flex;flex-wrap:wrap;gap:8px 18px;color:var(--muted);font-size:14px}
+nav.toc{display:flex;flex-wrap:wrap;gap:6px;margin:22px 0 0;padding:12px;background:var(--panel);border-radius:12px}
+nav.toc a{text-decoration:none;font-size:14px;padding:5px 10px;border-radius:8px;color:var(--ink);background:var(--bg);border:1px solid var(--line)}
+nav.toc a:hover,nav.toc a:focus-visible{border-color:var(--accent);color:var(--accent);outline:none}
+.box{background:var(--soft);border-radius:12px;padding:14px 18px;margin:14px 0}
+.box.warn{background:var(--panel);border-left:4px solid var(--warn)}
+.scroll{overflow-x:auto;margin:12px 0;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--panel);font-size:13px;color:var(--muted);font-weight:600}
+tr:last-child td{border-bottom:none}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fig{background:var(--panel);border-radius:14px;padding:12px;margin:16px 0}
+.fig svg{width:100%;height:auto;display:block}
+.fig figcaption{font-size:13px;color:var(--muted);margin-top:6px}
+.steps{counter-reset:s;list-style:none;padding:0}
+.steps li{counter-increment:s;position:relative;padding:6px 0 6px 40px}
+.steps li::before{content:counter(s);position:absolute;left:0;top:6px;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;font-size:13px;font-weight:600;display:grid;place-items:center}
+.cls{border:1px solid var(--line);border-radius:12px;padding:4px 16px 10px;margin:14px 0}
+.cls h3{margin-top:14px}
+.cls .role{color:var(--muted);margin-top:-4px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 8px}h2{font-size:24px}}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+@media print{
+  :root{color-scheme:light}                                   /* always the light theme on paper */
+  body{-webkit-print-color-adjust:exact;print-color-adjust:exact}   /* keep boxes, table headers and the diagram colours */
+  nav.toc{display:none}h2{break-before:page}.scroll{overflow:visible}
+  table,pre,.cls,.fig,.box{break-inside:avoid}
+  .wrap{padding:0;max-width:none}
+}
+@page{size:A4;margin:16mm 14mm}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="meta"><span>Parallel &amp; Distributed Computing &middot; Term Project</span><span>Group G#6</span><span>Version 1.0</span></div>
+  <h1>LTDE</h1>
+  <p class="sub"><b>High-Performance Multi-Threaded Log Parsing and Threat Detection Engine</b>: a small distributed SIEM built with Java, MPI (MPJ Express) and thread pools.</p>
+  <div class="scroll"><table>
+    <tr><th>Reg. No.</th><th>Name</th></tr>
+    <tr><td>247126</td><td>Haani Bin Qaiser</td></tr>
+    <tr><td>247172</td><td>Syed Ali Haider</td></tr>
+    <tr><td>247198</td><td>Bilal Javed</td></tr>
+    <tr><td>247154</td><td>Shammas Ud Din</td></tr>
+  </table></div>
+  <nav class="toc" aria-label="Chapters">
+    <a href="#summary">1 Summary</a><a href="#purpose">2 Purpose</a><a href="#features">3 Features</a><a href="#install">4 Installation</a>
+    <a href="#use">5 How to use</a><a href="#works">6 How it works</a><a href="#detect">7 Detection rules</a><a href="#perf">8 Performance</a>
+    <a href="#stack">9 Technology stack</a><a href="#ui">10 User interface</a><a href="#files">11 Files</a>
+    <a href="#limits">12 Limitations</a><a href="#glossary">13 Glossary</a>
+  </nav>
+</header>
+
+<!-- ===================================================================== 1 -->
+<h2 id="summary">1. Summary</h2>
+<p>LTDE collects the <b>real logs</b> of one or more computers, shows them live in one window, and detects attacks. Examples are malware found by Windows Defender, antivirus being switched off, a cleared event log, a new administrator account, SQL injection in a web log, and password-guessing attacks.</p>
+<p>It is a small <b>SIEM</b> (Security Information and Event Management) tool. The main window plays the role of a <b>SOC</b> (Security Operations Centre).</p>
+<p>The project's focus is <b>parallel and distributed computing</b>:</p>
+<ul>
+  <li><b>Distributed (MPI).</b> Every computer runs one MPI process (MPJ Express). Rank 0 is the SOC server with the window; the other ranks are agents. They communicate only with MPI collective operations: <code>Bcast</code>, <code>Scatter</code> and <code>Gather</code>.</li>
+  <li><b>Parallel (threads).</b> Inside every MPI process, a fixed thread pool parses and checks log lines on all CPU cores at the same time.</li>
+  <li><b>Measured.</b> A built-in speed test proves the speed-up (up to 4.79&times; on a 6-core laptop with 4 processes) and fits Amdahl's law. It also checks that every parallel run finds exactly the same things as the 1-thread run.</li>
+</ul>
+<p>It runs on <b>one computer</b> (several MPI processes on one PC) or on <b>several computers</b> on the same network. The <b>LTDE Launcher</b> (<code>LTDE.exe</code>) sets everything up and finds the other computers automatically.</p>
+
+<!-- ===================================================================== 2 -->
+<h2 id="purpose">2. Purpose and problem statement</h2>
+<p>Every computer writes logs: records of sign-ins, programs, services, antivirus results and web requests. Attacks leave traces in these logs, but:</p>
+<ul>
+  <li>the logs are spread over <b>many computers</b>, so nobody sees the whole picture;</li>
+  <li>there are <b>a lot</b> of them (hundreds of thousands of lines), so reading them by hand or with one CPU core is slow;</li>
+  <li>some attacks only show up when lines from <b>different computers</b> are combined, for example one address guessing passwords on several machines.</li>
+</ul>
+<p>LTDE solves this as a distributed program. Each computer reads and pre-analyses its own logs in parallel, sends the results to one SOC server through MPI, and the SOC server combines them, correlates them and shows them.</p>
+<h3>Objectives (mapped to the course)</h3>
+<div class="scroll"><table>
+  <tr><th>Objective</th><th>How LTDE meets it</th></tr>
+  <tr><td>Choose an appropriate parallel paradigm</td><td>MPI (MPJ Express) between computers, because the logs live on different machines; Java thread pools inside each computer (shared memory). CUDA is not used: no NVIDIA GPU is available, and log parsing is branch-heavy text work that does not suit a GPU.</td></tr>
+  <tr><td>Use low-level parallel constructs</td><td>MPI <code>Init</code>, <code>Bcast</code>, <code>Scatter</code>, <code>Gather</code> and <code>Finalize</code>; <code>ExecutorService</code> thread pools, <code>Future</code>, <code>ConcurrentHashMap</code> and <code>synchronized</code>.</td></tr>
+  <tr><td>No deadlocks or race conditions</td><td>Every rank calls the collectives in the same order. Threads write only into their own result object. Rank 0 calls MPI from a single thread.</td></tr>
+  <tr><td>Verifiable speed-up over sequential code</td><td>The Speed Test tab compares every setting with 1 process &times; 1 thread and checks that the results are identical.</td></tr>
+  <tr><td>Documentation, build scripts, timing logs</td><td>This document, the README, <code>Makefile</code>, <code>build.bat</code>, the run scripts, and CSV timing logs in <code>timing_logs/</code>.</td></tr>
+</table></div>
+
+<!-- ===================================================================== 3 -->
+<h2 id="features">3. Features</h2>
+<div class="scroll"><table>
+  <tr><th>Feature</th><th>Description</th></tr>
+  <tr><td>Live log collection</td><td>At the interval chosen in the header (<b>Update every</b> 5 / 15 / 30 / 60 s, default 15 s), each selected device reads its <b>new</b> real logs. On Windows these are System, Application, Security (admin only), Defender, PowerShell, Task Scheduler, Firewall and Remote Desktop. The Devices tab shows which sources each device reads and why one is missing (e.g. "needs admin", "switched off in Windows"). Files in the <code>watch</code> folder are read too.</td></tr>
+  <tr><td>Device selection</td><td>Tick one, a few or all devices; only ticked devices are asked for logs and shown. The Logs and Alerts tabs also have a device drop-down.</td></tr>
+  <tr><td>Threat detection</td><td>17 threat types with severity, plain explanation and advice (chapter 7). Password guessing is counted over all devices.</td></tr>
+  <tr><td>Overview dashboard</td><td>Device count, logs collected, alerts by severity and type, latest alerts.</td></tr>
+  <tr><td>Import</td><td>Analyse any log file. It is split between all MPI processes and analysed in parallel. Supported formats are Windows XML events, Linux syslog, Apache/Nginx access logs, JSON lines and plain text.</td></tr>
+  <tr><td>Export</td><td>Logs as CSV (Excel) or JSON Lines, which can be imported again with the same alerts; alerts as CSV with advice.</td></tr>
+  <tr><td>Speed Test (MPI)</td><td>Full test over every processes &times; threads combination, or Compare A vs B (3 alternating runs, median). Results are saved and can be reopened.</td></tr>
+  <tr><td>Desktop notifications</td><td>New high or critical alerts appear as a Windows notification.</td></tr>
+  <tr><td>Guided tutorial</td><td>Opens on the first launch and highlights each part of the window. The Tutorial button replays it.</td></tr>
+  <tr><td>Light / dark theme</td><td>Switchable; the choice is remembered.</td></tr>
+  <tr><td>LTDE Launcher</td><td>Three modes: one computer, several computers (finds agents on the network automatically), or join as an agent.</td></tr>
+</table></div>
+
+<!-- ===================================================================== 4 -->
+<h2 id="install">4. Installation</h2>
+<h3>Requirements (every computer)</h3>
+<ul>
+  <li><b>Java JDK 17 or newer</b> (tested with JDK 21), with <code>java</code> on the PATH.</li>
+  <li><b>MPJ Express 0.44</b>, e.g. in <code>C:\mpj-v0_44</code>. Setting <code>MPJ_HOME</code> is recommended, but the launcher also finds a <code>C:\mpj*</code> folder by itself.</li>
+  <li>Windows 10 or 11 (LTDE runs on Windows only; it can still import log files that came from Linux servers).</li>
+</ul>
+<h3>Using the ready-made package</h3>
+<ol class="steps">
+  <li>Unzip <code>LTDE-win64.zip</code> into the <b>same folder on every computer</b>, for example <code>C:\LTDE</code>. In network mode every computer must find the program at the same path.</li>
+  <li>Open <code>LTDE\LTDE.exe</code>. This is the launcher; it contains its own small Java runtime for its window.</li>
+  <li>When Windows Firewall asks about Java, choose <b>Allow</b> (private networks). MPJ Express uses ports 40055, 40052 and 40002, plus a few ports above 20000.</li>
+</ol>
+<h3>Building from source</h3>
+<pre>build.bat            compiles src\ltde\*.java into dist\LTDE.jar (FlatLaf is put inside the jar)
+package-exe.bat      builds release\LTDE\LTDE.exe and release\LTDE-win64.zip with jpackage
+make build           the same with GNU make (e.g. from Git Bash on Windows)</pre>
+
+<!-- ===================================================================== 5 -->
+<h2 id="use">5. How to use LTDE</h2>
+<h3>5.1 The launcher (LTDE.exe)</h3>
+<div class="scroll"><table>
+  <tr><th>Mode</th><th>When</th><th>What to do</th></tr>
+  <tr><td><b>This computer only</b></td><td>One PC (also for practising)</td><td>Choose the number of MPI processes (e.g. 4) and press <b>Start LTDE</b>. All processes run on this PC; one of them reads its logs, all of them share file analysis.</td></tr>
+  <tr><td><b>Join as an agent</b></td><td>On every <i>other</i> computer, first</td><td>Press <b>Start agent</b>. This starts the MPJ Express daemon and shows this computer's IP address. Leave the launcher open or minimised.</td></tr>
+  <tr><td><b>Several computers</b></td><td>On the SOC computer</td><td>Press <b>Find computers on my network</b>; it lists every computer whose agent is running. You can also use <b>Add IP...</b> with the address shown on the agent, then <b>Check connections</b>. Choose processes per computer and press <b>Start LTDE</b>.</td></tr>
+</table></div>
+<p>In <i>Several computers</i> mode the launcher writes <code>Documents\LTDE\machines.txt</code> with <b>this computer first</b>, which makes it MPI rank 0, the SOC server. It then starts the MPI job on all computers. The <b>How to connect computers?</b> button repeats these steps inside the launcher.</p>
+<h3>5.2 The main window</h3>
+<div class="scroll"><table>
+  <tr><th>Part</th><th>What it is for</th></tr>
+  <tr><td>Header</td><td>Name, number of devices and MPI processes, the SOC server's name and IP. Buttons: <b>Pause live / Resume live</b>, <b>Refresh</b> (only while paused), <b>Import logs...</b>, <b>Export...</b>, <b>Tutorial</b>, <b>Light / Dark</b>.</td></tr>
+  <tr><td>Overview tab</td><td>Dashboard: devices, logs collected, alerts, critical/high count, the latest 9 alerts, alerts by type, logs per device.</td></tr>
+  <tr><td>Devices tab</td><td>One row per computer: IP, OS, MPI ranks, role (SOC server + agent / agent / imported file), status (e.g. "Security log needs administrator rights"), log and alert counts, last update. <b>Tick the devices to watch</b>; Select all / Select none.</td></tr>
+  <tr><td>Logs tab</td><td>The log lines, newest first (all of them - there is no limit; the table only draws the rows on screen). Filters: device, level (all / warnings and worse / errors and worse / critical), search text. Click a line to read all of it.</td></tr>
+  <tr><td>Alerts tab</td><td>Detected threats with severity colour. Filters: device, severity, search. Click an alert to see what it means, what to do, and the evidence.</td></tr>
+  <tr><td>Speed Test (MPI) tab</td><td>Run full speed test, or Compare A vs B; Saved results; table, chart and one-line result (chapter 8).</td></tr>
+  <tr><td>Status bar</td><td>"&#9679; LIVE" or "&#9632; PAUSED", what the last round found, the MPI round time, how long ago the last update was.</td></tr>
+</table></div>
+<h3>5.3 Everyday tasks</h3>
+<ul>
+  <li><b>See the sign-in history (Security log):</b> start LTDE from a terminal or launcher opened with <b>Run as administrator</b>. Without admin rights, Windows refuses this one log.</li>
+  <li><b>Watch your own log file live:</b> put a <code>.log</code>, <code>.txt</code> or <code>.jsonl</code> file into the <code>watch</code> folder (in <code>Documents\LTDE</code>). New lines appear within 5 seconds.</li>
+  <li><b>Analyse a file from somewhere else:</b> <b>Import logs...</b> &rarr; choose the file. It appears as the device "Imported: <i>name</i>".</li>
+  <li><b>Move data to another PC:</b> <b>Export...</b> &rarr; "Logs as JSON". On the other PC use <b>Import logs...</b>; the logs come back as "<i>device</i> (imported)" with the same alerts.</li>
+  <li><b>Freeze the view:</b> <b>Pause live</b>; press <b>Refresh</b> to fetch once.</li>
+  <li><b>Prove the speed-up:</b> Speed Test tab &rarr; <b>Run full speed test</b> (about a minute), or <b>Compare</b> 1 &times; 1 with 4 &times; 3.</li>
+</ul>
+<h3>5.4 Command line (alternative to the launcher)</h3>
+<pre>run.bat 4                  4 MPI processes on this computer   (mpjrun -np 4 -dev multicore ...)
+run-cluster.bat 3          3 processes on the computers in machines.txt   (mpjrun -dev niodev ...)
+make run NP=4 / make cluster NP=3</pre>
+
+<!-- ===================================================================== 6 -->
+<h2 id="works">6. How it works</h2>
+<h3>6.1 Architecture</h3>
+<figure class="fig">
+<svg viewBox="0 0 900 360" role="img" aria-label="Architecture: the SOC server (rank 0) sends a command to the agents with Bcast, sends file pieces with Scatter, and receives results with Gather. Each process runs a thread pool.">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2459d6"/></marker>
+  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0e8a72"/></marker></defs>
+  <rect x="20" y="40" width="300" height="280" rx="16" fill="#2459d6" fill-opacity=".10" stroke="#2459d6"/>
+  <text x="40" y="72" font-size="18" font-weight="700" fill="currentColor" font-family="Space Grotesk,sans-serif">Rank 0 - SOC server</text>
+  <text x="40" y="96" font-size="13" fill="currentColor" opacity=".75">window, Store, correlation</text>
+  <rect x="40" y="115" width="260" height="60" rx="10" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+  <text x="56" y="140" font-size="14" fill="currentColor">Collector (its own logs)</text>
+  <text x="56" y="160" font-size="12" fill="currentColor" opacity=".7">one thread per log source</text>
+  <rect x="40" y="190" width="260" height="60" rx="10" fill="none" stroke="currentColor" stroke-opacity=".35"/>
+  <text x="56" y="215" font-size="14" fill="currentColor">Analyzer thread pool</text>
+  <text x="56" y="235" font-size="12" fill="currentColor" opacity=".7">parse + detect in parallel</text>
+  <text x="40" y="290" font-size="13" fill="currentColor" opacity=".8">Store merges all results,</text>
+  <text x="40" y="307" font-size="13" fill="currentColor" opacity=".8">counts failed logins over all devices</text>
+  <g font-family="JetBrains Mono,monospace" font-size="14" font-weight="600">
+    <line x1="330" y1="110" x2="560" y2="110" stroke="#2459d6" stroke-width="2.5" marker-end="url(#ar)"/>
+    <text x="370" y="100" fill="#2459d6">1. Bcast(Command)</text>
+    <line x1="330" y1="175" x2="560" y2="175" stroke="#2459d6" stroke-width="2.5" stroke-dasharray="7 5" marker-end="url(#ar)"/>
+    <text x="350" y="165" fill="#2459d6">2. Scatter(file pieces)</text>
+    <line x1="560" y1="250" x2="330" y2="250" stroke="#0e8a72" stroke-width="2.5" marker-end="url(#ag)"/>
+    <text x="370" y="240" fill="#0e8a72">4. Gather(Results)</text>
+  </g>
+  <text x="352" y="200" font-size="12" fill="currentColor" opacity=".7">(only when analysing a file)</text>
+  <g>
+    <rect x="570" y="40" width="310" height="80" rx="14" fill="#0e8a72" fill-opacity=".10" stroke="#0e8a72"/>
+    <text x="590" y="72" font-size="16" font-weight="700" fill="currentColor" font-family="Space Grotesk,sans-serif">Rank 1 - agent (PC 2)</text>
+    <text x="590" y="96" font-size="13" fill="currentColor" opacity=".75">3. Collector + thread pool</text>
+    <rect x="570" y="140" width="310" height="80" rx="14" fill="#0e8a72" fill-opacity=".10" stroke="#0e8a72"/>
+    <text x="590" y="172" font-size="16" font-weight="700" fill="currentColor" font-family="Space Grotesk,sans-serif">Rank 2 - agent (PC 3)</text>
+    <text x="590" y="196" font-size="13" fill="currentColor" opacity=".75">3. Collector + thread pool</text>
+    <rect x="570" y="240" width="310" height="80" rx="14" fill="#0e8a72" fill-opacity=".10" stroke="#0e8a72"/>
+    <text x="590" y="272" font-size="16" font-weight="700" fill="currentColor" font-family="Space Grotesk,sans-serif">Rank N - agent ...</text>
+    <text x="590" y="296" font-size="13" fill="currentColor" opacity=".75">3. Collector + thread pool</text>
+  </g>
+</svg>
+<figcaption>One MPI round. All ranks run the same program (SPMD) and call the same collectives in the same order.</figcaption>
+</figure>
+
+<h3>6.2 Start-up</h3>
+<ol class="steps">
+  <li>MPJ Express starts N copies of <code>ltde.Main</code>, on one computer (<code>-dev multicore</code>) or on the computers in the machines file (<code>-dev niodev</code>, through the MPJ daemon on each computer).</li>
+  <li>Every rank calls <code>MPI.Init</code> and creates a <code>Cluster</code> object, which describes its own computer (name, LAN IP, OS, cores, admin rights).</li>
+  <li><code>Cluster.introduce()</code>: <b>Gather</b> sends every rank's <code>DeviceInfo</code> to rank 0. Rank 0 marks the first rank on each computer as the <i>collector</i> (so a computer's logs are never read twice) and tells every rank with <b>Scatter</b>.</li>
+  <li>Rank 0 opens the window and runs an <b>MPI job queue</b> on its main thread. The window never calls MPI itself. All other ranks enter <code>agentLoop()</code> and wait for orders.</li>
+</ol>
+
+<h3>6.3 Loading the whole log history (first round)</h3>
+<p>There is <b>no limit</b> on the number of logs. When LTDE starts, it loads the <b>complete history</b> of every log of the ticked computers in one MPI round:</p>
+<ol class="steps">
+  <li>Rank 0 works out, for every computer, which MPI processes run on it (<code>Store.historySlices</code>), and sends a <code>Command(COLLECT, history)</code> with each rank's slice (<b>Bcast</b>).</li>
+  <li>Each rank asks Windows for each log's record numbers (<code>wevtutil gli</code>), takes <b>its own part</b>, and splits that part again between its threads. Every thread runs one <code>wevtutil</code> query for its range, all at the same time.</li>
+  <li>The lines are parsed and checked by the thread pool; <b>Gather</b> brings all parts to rank 0.</li>
+</ol>
+<p>Measured on our laptop: <b>68,533 log lines</b> loaded by 4 processes &times; 3 threads in about 45 s, each process taking an equal share (about 17,130 lines each). Windows needs about 2 ms of CPU per event to render its message, so on one 6-core laptop the CPU is the limit. With several computers, each one loads its own history at the same time. The load happens once, at start-up; the window stays usable and the status bar shows progress.</p>
+
+<h3>6.3b A live-collection round (COLLECT)</h3>
+<ol class="steps">
+  <li>At the chosen interval (default 15 s) the window's timer asks for a round. A quiet round with nothing new takes about 0.25 s, so live monitoring costs very little. It builds a mask: which ranks should collect (the collector rank of every <i>ticked</i> device).</li>
+  <li>Rank 0 sends a <code>Command(COLLECT)</code> with the mask to everybody with <b>Bcast</b>.</li>
+  <li>Each selected rank runs <code>Collector.collect()</code>: one thread per log source reads only the <b>new</b> entries. Windows: <code>wevtutil qe &lt;log&gt; /f:RenderedXml</code> with "EventRecordID &gt; last one seen". Files: from the last byte position.</li>
+  <li>The lines go to <code>Analyzer.analyze()</code>: a thread pool parses each line into a <code>LogEvent</code>, runs the detection rules, and counts failed logins. Each thread has its own <code>Result</code>; the results are merged at the end.</li>
+  <li><b>Gather</b> sends every rank's <code>Result</code> (events, alerts, counts, notes) to rank 0.</li>
+  <li>Rank 0's <code>Store.add()</code> sorts the new logs by time, adds up failed logins over all devices (raising a brute-force alert at 10 or more), and the tabs refresh.</li>
+</ol>
+
+<h3>6.4 A file-analysis round (ANALYZE: import and speed test)</h3>
+<ol class="steps">
+  <li>Rank 0 sends <code>Command(ANALYZE)</code> with the number of processes and threads (<b>Bcast</b>).</li>
+  <li>Rank 0 cuts the file into equal pieces, always right after a line break, so no line is split. It sends one piece to each rank with <b>Scatter</b>; ranks not taking part get an empty piece.</li>
+  <li>Each rank analyses its piece with its thread pool.</li>
+  <li><b>Gather</b> returns the results. For an import, the parsed logs are kept and added as a new device. For the speed test, only counts and alerts are sent back, to keep communication small.</li>
+</ol>
+
+<h3>6.5 Shutting down</h3>
+<p>Closing the window queues a SHUTDOWN job. Rank 0's main thread sends <code>Command(STOP)</code> with <b>Bcast</b>; every agent leaves its loop and calls <code>MPI.Finalize()</code>; rank 0 finalises and exits.</p>
+
+<h3>6.6 Why there are no race conditions or deadlocks</h3>
+<ul>
+  <li><b>Thread confinement.</b> In <code>Analyzer</code>, every thread writes only into its own <code>Result</code>. The parser and the compiled regular expressions are shared but never change. Results are merged only after <code>Future.get()</code> has confirmed that the thread finished.</li>
+  <li><b>Matched collectives.</b> Rank 0 and the agents run the same round methods (<code>collectRound</code>, <code>analyzeRound</code>), so every Bcast, Scatter and Gather is called by all ranks in the same order.</li>
+  <li><b>One MPI thread on rank 0.</b> The Swing window hands jobs to the main thread through a <code>BlockingQueue</code>. A <code>busy</code> flag prevents a second round from starting before the first ends; an analysis waits and retries instead.</li>
+  <li><b>Shared SOC memory.</b> The MPI thread never touches <code>Store</code>: results are handed to the GUI thread with <code>SwingUtilities.invokeLater</code>, which adds and reads them. <code>Store</code> methods are also <code>synchronized</code> as a safety net.</li>
+  <li><b>Collector state</b> (last record per log, file positions) is in <code>ConcurrentHashMap</code>s, because its reader threads run at the same time.</li>
+</ul>
+
+<h3>6.7 Life of one log line</h3>
+<pre>Windows event 1116 on PC 2
+  -> Collector (wevtutil, RenderedXml)       one XML line
+  -> Parser.parse()                          LogEvent{device=PC2, source=Defender, eventId=1116, level=WARNING, message="Microsoft Defender ... Trojan..."}
+  -> Detector.check()                        Alert{threat=MALWARE, severity=CRITICAL}
+  -> Result of that thread -> merged Result of rank 1
+  -> MPI Gather -> rank 0 -> Store.add()     sorted by time, counted per device
+  -> Overview / Logs / Alerts tabs + Windows notification</pre>
+
+<h3>6.8 The launcher</h3>
+<p><code>Launcher.java</code> is a normal Java program without MPI:</p>
+<ul>
+  <li>It finds MPJ Express (<code>MPJ_HOME</code> or a <code>C:\mpj*</code> folder) and the LTDE jar it was started from.</li>
+  <li><b>Agent mode</b> runs <code>mpjdaemon.bat -boot</code> and checks that port 40055 answers.</li>
+  <li><b>Find computers</b> tries port 40055 on every address of the local network (x.x.x.1-254), 64 addresses at a time.</li>
+  <li><b>Start</b> runs <code>java -jar starter.jar -np N -dev multicore|niodev [-machinesfile ...] -cp LTDE.jar ltde.Main</code>, which is exactly what <code>mpjrun</code> does, and shows the output.</li>
+</ul>
+
+<!-- ===================================================================== 7 -->
+<h2 id="detect">7. Detection rules</h2>
+<div class="scroll"><table>
+  <tr><th>Threat</th><th>Severity</th><th>Rule (simplified)</th></tr>
+  <tr><td>Malware found by Windows Defender</td><td>Critical</td><td>Defender event 1116, 1117, 1006 or 1015</td></tr>
+  <tr><td>Antivirus protection turned off</td><td>High</td><td>Defender event 5001, 5010 or 5012</td></tr>
+  <tr><td>A log was erased</td><td>High</td><td>Security event 1102 or System event 104</td></tr>
+  <tr><td>New user account created</td><td>Medium</td><td>Security event 4720</td></tr>
+  <tr><td>User given administrator rights</td><td>High</td><td>Security event 4732 / 4728 / 4756 and the group name contains "admin"</td></tr>
+  <tr><td>Account locked out</td><td>Medium</td><td>Security event 4740</td></tr>
+  <tr><td>New background service installed</td><td>Low</td><td>System event 7045 or Security event 4697</td></tr>
+  <tr><td>Suspicious PowerShell script</td><td>High</td><td>PowerShell event 4104 whose script downloads and runs code, decodes and runs hidden commands, or disables antivirus (strong signs only, to avoid false alarms)</td></tr>
+  <tr><td>New scheduled task created</td><td>Medium</td><td>Task Scheduler event 106 (a task was registered). This log is switched off in Windows by default; LTDE says so on the Devices tab</td></tr>
+  <tr><td>Firewall turned off or reset</td><td>High</td><td>Firewall event 2003 with "Value: No" (firewall switched off) or 2033 (all rules deleted). Routine rule changes by programs (2097, 2052 ...) are shown as logs only, so they do not flood the alerts</td></tr>
+  <tr><td>Remote Desktop sign-in</td><td>Medium</td><td>Remote Desktop event 1149 (user and address taken from the event)</td></tr>
+  <tr><td>Database hacking attempt</td><td>Critical</td><td>Web/app line contains <code>UNION SELECT</code>, <code>' OR '1'='1</code>, <code>SLEEP(</code>, <code>information_schema</code>, <code>; DROP TABLE</code> ...</td></tr>
+  <tr><td>Script injection (XSS)</td><td>High</td><td><code>&lt;script</code>, <code>javascript:</code>, <code>onerror=</code>, <code>document.cookie</code></td></tr>
+  <tr><td>Attempt to read private files</td><td>High</td><td><code>../</code>, <code>/etc/passwd</code>, <code>win.ini</code></td></tr>
+  <tr><td>Attempt to run commands on the server</td><td>Critical</td><td><code>;whoami</code>, <code>|id</code>, <code>$(wget ...</code>, <code>&amp;&amp; curl</code> ...</td></tr>
+  <tr><td>Hacking tool detected</td><td>Medium</td><td>sqlmap, nikto, nmap, masscan, gobuster, dirbuster, wpscan or hydra in the request</td></tr>
+  <tr><td>Password guessing attack</td><td>High</td><td>10 or more failed logins from the same address (or user), <b>added up over all devices</b>. Failed logins are Windows 4625, Linux "Failed password" / "authentication failure", JSON <code>login_failed</code>.</td></tr>
+</table></div>
+<p>Web requests are URL-decoded twice before checking, because attackers double-encode (e.g. <code>%252e%252e%252f</code> = <code>../</code>).</p>
+
+<!-- ===================================================================== 8 -->
+<h2 id="perf">8. Performance and the speed test</h2>
+<h3>8.1 Method</h3>
+<ul>
+  <li><b>Test file:</b> the real LogHub OpenSSH server log repeated 150 times: 32 MB, 300,000 real lines.</li>
+  <li><b>Warm-up:</b> one unmeasured run first, so that Java has compiled the code (JIT).</li>
+  <li><b>Full test:</b> 1 &times; 1 is the baseline, then every combination of processes (1..N) and threads (1, 2, 4 ... cores per process).</li>
+  <li><b>Compare A vs B:</b> A, B, A, B, A, B, then the median of each. One disturbed run cannot decide the result, and both settings see the same conditions.</li>
+  <li><b>Correctness:</b> every run's line count, failed-login count and alerts per type must equal the baseline ("Same result? yes").</li>
+  <li><b>Live monitoring is paused</b> during the test. Results are saved as CSV in <code>timing_logs/</code> and listed under <b>Saved results</b>.</li>
+</ul>
+<h3>8.2 Results (AMD Ryzen 5 PRO 5650U, 6 cores / 12 threads, 4 MPI processes on one laptop)</h3>
+<div class="scroll"><table>
+  <tr><th>Processes &times; threads</th><th>Workers</th><th class="n">Time (ms)</th><th class="n">Speed-up</th><th class="n">Efficiency</th><th>Same result</th></tr>
+  <tr><td>1 &times; 1</td><td>1</td><td class="n">1,892</td><td class="n">1.00&times;</td><td class="n">100%</td><td>yes</td></tr>
+  <tr><td>1 &times; 3</td><td>3</td><td class="n">741</td><td class="n">2.55&times;</td><td class="n">85%</td><td>yes</td></tr>
+  <tr><td>2 &times; 3</td><td>6</td><td class="n">439</td><td class="n">4.31&times;</td><td class="n">72%</td><td>yes</td></tr>
+  <tr><td>3 &times; 3</td><td>9</td><td class="n">395</td><td class="n">4.79&times;</td><td class="n">53%</td><td>yes</td></tr>
+  <tr><td>4 &times; 3</td><td>12</td><td class="n">about 410</td><td class="n">4.5&times;</td><td class="n">38%</td><td>yes</td></tr>
+</table></div>
+<p>Compare example: <b>A = 1 &times; 1: 1,597 ms</b>, <b>B = 4 &times; 3: 432 ms</b> (median of 3), so B is 3.70&times; faster with the same findings. Exact numbers vary between runs and with the laptop's power mode.</p>
+<h3>8.3 Amdahl's law</h3>
+<pre>S(p) = 1 / ( f + (1 - f) / p )        S = speed-up, p = workers, f = serial fraction
+fit:  1/S - 1/p = f (1 - 1/p)  ->  least squares  f = sum(x*y) / sum(x*x),  x = 1 - 1/p,  y = 1/S - 1/p</pre>
+<p>The fitted serial fraction was about <b>f = 0.10</b>, so the speed-up on this setup cannot pass about 10&times;. Why 12 workers give "only" about 4.5&times;:</p>
+<ol>
+  <li>The laptop has 6 physical cores; workers 7-12 are hyper-threads that share a core.</li>
+  <li>The serial parts: rank 0 reads and cuts the file alone, Scatter and Gather, and merging the results.</li>
+  <li>All processes share one memory bus.</li>
+  <li>On real networks communication costs more, so distributing pays off when each computer has much more work than the cost of sending it.</li>
+</ol>
+
+<!-- ===================================================================== 9 -->
+<h2 id="stack">9. Technology stack</h2>
+<div class="scroll"><table>
+  <tr><th>Layer</th><th>Technology</th><th>Why</th></tr>
+  <tr><td>Language</td><td>Java 21 (JDK), source compatible with Java 17</td><td>Studied throughout the course; threads and networking built in</td></tr>
+  <tr><td>Distributed computing</td><td>MPJ Express 0.44 (Java implementation of MPI). <code>multicore</code> device for one computer, <code>niodev</code> (TCP) for a network, with the MPJ daemon on each computer.</td><td>MPI is the standard for message passing between separate processes; MPJ Express is the Java MPI used in the course</td></tr>
+  <tr><td>Parallel computing</td><td><code>java.util.concurrent</code>: <code>ExecutorService</code>, <code>Future</code>, <code>ConcurrentHashMap</code>, <code>BlockingQueue</code></td><td>Shared-memory parallelism on all cores of each computer</td></tr>
+  <tr><td>User interface</td><td>Java Swing + FlatLaf 3.5.4 (light and dark look-and-feel)</td><td>Swing is part of the JDK; FlatLaf gives a modern flat look with one small jar</td></tr>
+  <tr><td>Log sources</td><td>Windows <code>wevtutil</code> (built into Windows) and the watch folder</td><td>Real data without extra software</td></tr>
+  <tr><td>Sample data</td><td>LogHub dataset (Zhu et al., ISSRE 2023): real OpenSSH and Linux server logs</td><td>Real attacks from real internet addresses, for import and the speed test</td></tr>
+  <tr><td>Build</td><td><code>javac</code>, <code>jar</code>, batch scripts, GNU Makefile</td><td>Simple builds without extra tools</td></tr>
+  <tr><td>Packaging</td><td><code>jpackage</code> (JDK) &rarr; <code>LTDE.exe</code> app image + zip</td><td>A double-click launcher for teammates</td></tr>
+  <tr><td>Output files</td><td>CSV and JSON Lines (export), CSV timing logs</td><td>Open in Excel; re-importable</td></tr>
+</table></div>
+
+<!-- ===================================================================== 10 -->
+<h2 id="ui">10. User interface</h2>
+<ul>
+  <li><b>Look:</b> FlatLaf light theme by default, dark theme from the Light / Dark button. The choice is stored with <code>java.util.prefs.Preferences</code>.</li>
+  <li><b>Window structure:</b> a dark header bar with the title and buttons, a <code>JTabbedPane</code> with 5 tabs, and a status bar.</li>
+  <li><b>Tables:</b> <code>JTable</code> with custom table models (<code>AbstractTableModel</code>), coloured cell renderers for level and severity, and a detail text area below (<code>JSplitPane</code>).</li>
+  <li><b>Charts:</b> drawn by hand with <code>Graphics2D</code> (Overview bars and the speed-test chart), so no chart library is needed.</li>
+  <li><b>Live updates:</b> a Swing <code>Timer</code> (5 s) starts collection rounds; another (1 s) updates the "x s ago" text.</li>
+  <li><b>Tutorial:</b> a glass pane over the window darkens everything except the highlighted control, with an explanation bubble (Next / Back / Close; arrow keys, Enter, Esc). It is shown once, then available from the Tutorial button.</li>
+  <li><b>Notifications:</b> <code>SystemTray</code> / <code>TrayIcon</code> show Windows notifications for new high or critical alerts.</li>
+  <li><b>Launcher:</b> a separate Swing window with three radio-button modes, a computers table, and a log area showing MPJ's output.</li>
+</ul>
+
+<!-- ===================================================================== 11 -->
+<h2 id="files">11. Files and folders</h2>
+<div class="scroll"><table>
+  <tr><th>Path</th><th>Contents</th></tr>
+  <tr><td><code>src/ltde/*.java</code></td><td>The 21 source files</td></tr>
+  <tr><td><code>lib/flatlaf-3.5.4.jar</code></td><td>Look-and-feel library</td></tr>
+  <tr><td><code>real_samples/</code></td><td>Real LogHub OpenSSH and Linux server logs</td></tr>
+  <tr><td><code>build.bat</code>, <code>Makefile</code></td><td>Build <code>dist/LTDE.jar</code></td></tr>
+  <tr><td><code>run.bat</code>, <code>run-cluster.bat</code>, <code>machines.txt</code></td><td>Start from the command line</td></tr>
+  <tr><td><code>package-exe.bat</code> &rarr; <code>release/</code></td><td><code>LTDE.exe</code> launcher and <code>LTDE-win64.zip</code></td></tr>
+  <tr><td><code>timing_logs/</code> (created when running)</td><td><code>collection_rounds.csv</code>, <code>speedtest_*.csv</code>, <code>compare_*.csv</code></td></tr>
+  <tr><td><code>watch/</code> (created when running)</td><td>Drop log files here to monitor them live</td></tr>
+  <tr><td><code>README.md</code>, <code>docs/</code></td><td>Short guide and this documentation</td></tr>
+</table></div>
+
+<!-- ===================================================================== 12 -->
+<h2 id="limits">12. Limitations and future work</h2>
+<ul>
+  <li><b>Fixed set of computers.</b> An MPI job has a fixed number of processes; to add a computer, restart with a new machines file.</li>
+  <li><b>Security log needs admin.</b> Windows only allows administrators to read sign-in events.</li>
+  <li><b>Same folder everywhere.</b> In network mode, LTDE must be at the same path on every computer, and Java and MPJ Express must be installed on each.</li>
+  <li><b>Localised messages.</b> Windows messages are in the system language; rules use event IDs, so detection still works.</li>
+  <li><b>In memory only.</b> Logs are kept in memory (no fixed limit; only if memory runs short are the oldest dropped). Export to keep them permanently.</li>
+  <li><b>Future work:</b> a database for long-term storage, more rules (e.g. port scans from firewall logs), sending alerts by e-mail, and dynamic joining of agents with a client-server design.</li>
+</ul>
+
+<!-- ===================================================================== 13 -->
+<h2 id="glossary">13. Glossary</h2>
+<div class="scroll"><table>
+  <tr><th>Term</th><th>Meaning</th></tr>
+  <tr><td>SIEM</td><td>Security Information and Event Management: collects logs from many machines and raises alerts</td></tr>
+  <tr><td>SOC</td><td>Security Operations Centre: the place or team that watches the SIEM</td></tr>
+  <tr><td>MPI</td><td>Message Passing Interface: standard for processes that exchange messages; MPJ Express is a Java version</td></tr>
+  <tr><td>Rank</td><td>The number of an MPI process (0 .. N-1); rank 0 is LTDE's SOC server</td></tr>
+  <tr><td>Bcast / Scatter / Gather</td><td>One-to-all same data / one-to-all different pieces / all-to-one collection</td></tr>
+  <tr><td>SPMD</td><td>Single Program, Multiple Data: every process runs the same program on different data</td></tr>
+  <tr><td>Thread pool</td><td>A fixed set of threads that take tasks from a queue</td></tr>
+  <tr><td>Race condition</td><td>Wrong results because two threads change the same data at the same time</td></tr>
+  <tr><td>Deadlock</td><td>Processes waiting for each other forever</td></tr>
+  <tr><td>Speed-up / efficiency</td><td>T(1&times;1) / T(setting) &nbsp;/&nbsp; speed-up &divide; number of workers</td></tr>
+  <tr><td>Amdahl's law</td><td>The serial fraction f limits the speed-up to 1/f</td></tr>
+  <tr><td>Daemon (MPJ)</td><td>Background program on each computer that starts MPI processes when the SOC computer asks</td></tr>
+  <tr><td>Event ID</td><td>Windows' number for an event type, e.g. 4625 = failed sign-in, 1116 = malware detected</td></tr>
+</table></div>
+
+</div>
+</body>
+</html>
