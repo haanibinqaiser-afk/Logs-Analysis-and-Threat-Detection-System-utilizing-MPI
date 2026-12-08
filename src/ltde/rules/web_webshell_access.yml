@@ -1,0 +1,23 @@
+title: Web shell accessed
+id: ltde-0019
+status: stable
+description: A request reached a file name or parameter typical of a web shell - a small script an attacker uploads to a web server to control it.
+tags:
+    - attack.persistence
+    - attack.t1505.003
+logsource:
+    category: webserver
+detection:
+    keywords:
+        - '/shell.php'
+        - '/cmd.php'
+        - '/c99.php'
+        - '/r57.php'
+        - '/wso.php'
+        - '.jsp?cmd='
+        - '.php?cmd='
+        - '.aspx?cmd='
+    condition: keywords
+falsepositives:
+    - None expected
+level: high

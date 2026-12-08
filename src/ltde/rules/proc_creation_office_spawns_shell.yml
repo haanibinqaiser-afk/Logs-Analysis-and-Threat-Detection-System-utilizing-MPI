@@ -1,0 +1,30 @@
+title: Office document started a command shell
+id: ltde-0006
+status: stable
+description: Word, Excel, PowerPoint or Outlook started cmd, PowerShell or a script host. This is how malicious e-mail attachments (macros) usually run their payload.
+tags:
+    - attack.initial_access
+    - attack.t1566.001
+    - attack.execution
+    - attack.t1204
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection:
+        ParentImage|endswith:
+            - '\winword.exe'
+            - '\excel.exe'
+            - '\powerpnt.exe'
+            - '\outlook.exe'
+        Image|endswith:
+            - '\cmd.exe'
+            - '\powershell.exe'
+            - '\pwsh.exe'
+            - '\wscript.exe'
+            - '\cscript.exe'
+            - '\mshta.exe'
+    condition: selection
+falsepositives:
+    - Office add-ins that start helpers (rare)
+level: high

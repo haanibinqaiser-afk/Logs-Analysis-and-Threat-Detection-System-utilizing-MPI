@@ -1,0 +1,19 @@
+title: Folder or program excluded from antivirus scanning
+id: ltde-0014
+status: stable
+description: Microsoft Defender's settings were changed to add an exclusion (event 5007). Malware adds its own folder so Defender stops scanning it.
+tags:
+    - attack.defense_evasion
+    - attack.t1562.001
+logsource:
+    product: windows
+    service: windefend
+detection:
+    selection:
+        EventID: '5007'
+    keywords_exclusion:
+        - '\Exclusions\'
+    condition: selection and keywords_exclusion
+falsepositives:
+    - Administrators excluding development folders
+level: high

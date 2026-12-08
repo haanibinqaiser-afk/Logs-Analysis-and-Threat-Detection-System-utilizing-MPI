@@ -189,8 +189,10 @@ final class Tutorial extends JComponent {
                                 + "this window is <b>rank 0</b> (the SOC server), every other computer runs an agent.<br><br>"
                                 + "Use <b>Next</b> or the arrow keys. <b>Esc</b> closes the tour."),
                 new Step(0, "tut.overview", "Overview",
-                        "The most important numbers at a glance: how many devices are connected, how many logs were collected, "
-                                + "and how many alerts there are. Critical and high alerts are the ones to check first."),
+                        "Are we OK, and what should I do first? The <b>security status</b> sums it up, <b>Needs your attention</b> lists "
+                                + "the open alerts with the highest risk first (click one to open it), and the charts show which attack stages "
+                                + "(MITRE ATT&amp;CK) were seen and which devices are targeted most.<br><br><b>Create incident report</b> writes "
+                                + "a report you can print or hand in."),
                 new Step(0, "tut.live", "Live monitoring",
                         "Every " + SocWindow.liveSeconds + " seconds LTDE asks the devices for their <b>new</b> logs "
                                 + "(one MPI round: Bcast the order, every device reads its logs, Gather the results). Change how often with "
@@ -202,11 +204,14 @@ final class Tutorial extends JComponent {
                 new Step(2, "tut.logfilters", "Logs",
                         "The real log lines, newest first: Windows System, Application, Security, Defender, PowerShell, Task Scheduler, "
                                 + "Firewall, Remote Desktop and any file you put in the <b>watch</b> folder.<br><br>Pick one device, a level, or search for any text. "
-                                + "Click a line to read all of it."),
+                                + "<b>Double-click</b> a line for all its properties: what the event means, every field, the full text "
+                                + "and the alerts it caused."),
                 new Step(3, "tut.alerts", "Alerts",
                         "Threats LTDE found, such as malware detected by Defender, antivirus switched off, a cleared log, a new admin user, "
-                                + "SQL injection or password guessing (counted over <b>all</b> devices).<br><br>Click an alert to see what it means "
-                                + "and what to do."),
+                                + "SQL injection or password guessing (counted over <b>all</b> devices).<br><br><b>Severity</b> = how dangerous this "
+                                + "kind of threat is; <b>risk</b> = how urgent this case is. <b>Double-click</b> an alert for the MITRE ATT&amp;CK "
+                                + "technique, what to do now, how to prevent it, the evidence logs and response actions (block, disable, isolate). "
+                                + "When you have dealt with it, press <b>Mark as handled</b>."),
                 new Step(-1, "tut.import", "Import logs",
                         "Analyse any log file - for example a web server log, a Linux log, or a JSON file exported from LTDE on another "
                                 + "computer. The file is <b>split between all MPI processes</b> and its logs and alerts appear as a new device."),

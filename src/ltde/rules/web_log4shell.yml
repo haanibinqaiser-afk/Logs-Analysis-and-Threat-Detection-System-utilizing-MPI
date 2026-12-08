@@ -1,0 +1,19 @@
+title: Log4Shell exploitation attempt
+id: ltde-0020
+status: stable
+description: A request contained a ${jndi:...} lookup, the exploit for the Log4j vulnerability CVE-2021-44228 (Log4Shell), which lets attackers run code on Java servers.
+tags:
+    - attack.initial_access
+    - attack.t1190
+logsource:
+    category: webserver
+detection:
+    keywords:
+        - '${jndi:'
+        - '${${'
+        - '%24%7bjndi'
+        - '$%7bjndi'
+    condition: keywords
+falsepositives:
+    - Vulnerability scanners run by your own team
+level: critical

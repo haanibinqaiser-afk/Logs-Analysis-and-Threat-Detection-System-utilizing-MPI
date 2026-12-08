@@ -1,0 +1,21 @@
+title: Probing for secret configuration files
+id: ltde-0021
+status: stable
+description: Requests tried to download files that often contain passwords or keys (.env, .git, wp-config, id_rsa), usually by an automated scanner.
+tags:
+    - attack.reconnaissance
+    - attack.t1595.003
+logsource:
+    category: webserver
+detection:
+    keywords:
+        - '/.env'
+        - '/.git/config'
+        - '/wp-config.php'
+        - '/id_rsa'
+        - '/.aws/credentials'
+        - '/server-status'
+    condition: keywords
+falsepositives:
+    - Your own security scans
+level: medium

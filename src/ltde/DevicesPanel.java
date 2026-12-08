@@ -14,8 +14,8 @@ import java.util.List;
 
 /** Tab 1: the devices in the MPI job. Tick the devices whose logs you want to see (one, a few or all). */
 class DevicesPanel extends JPanel {
-    private static final String[] COLUMNS = {"Show", "Device", "IP address", "Operating system", "MPI ranks", "Role",
-            "Status", "Log sources being read", "Logs", "Alerts", "Last update"};
+    private static final String[] COLUMNS = {"Show", "Device", "Health", "IP address", "Operating system", "Cores", "MPI ranks", "Role",
+            "Status", "Log sources being read", "Logs", "Alerts", "Answer ms", "Last update"};
     private final SocWindow window;
     private List<Store.Device> rows = new ArrayList<>();
     private final Model model = new Model();
@@ -33,17 +33,34 @@ class DevicesPanel extends JPanel {
         all.addActionListener(e -> { window.store.selectAll(true); window.refreshViews(); });
         JButton none = new JButton("Select none");
         none.addActionListener(e -> { window.store.selectAll(false); window.refreshViews(); });
+        JButton restart = new JButton("Restart cluster");
+        restart.setToolTipText("Stop and start the MPI job again - re-adds agents that were offline and came back");
+        restart.addActionListener(e -> window.restartCluster());
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         buttons.add(all);
         buttons.add(none);
+        buttons.add(restart);
+        buttons.add(new javax.swing.JLabel("   Health: Online = answered the last round; Slow = late or silent once; Offline = silent twice "
+                + "(LTDE keeps working without it; it comes back by itself when it answers again)."));
         JPanel top = new JPanel(new BorderLayout(0, 8));
         top.add(help, BorderLayout.NORTH);
         top.add(buttons, BorderLayout.SOUTH);
 
         JTable table = new JTable(model);
         table.setRowHeight(28);
-        int[] widths = {45, 140, 100, 100, 70, 130, 220, 420, 60, 50, 130};
+        int[] widths = {45, 140, 110, 100, 150, 45, 60, 120, 220, 380, 60, 50, 70, 130};
         for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        table.getColumnModel().getColumn(2).setCellRenderer(new javax.swing.table.DefaultTableCellRenderer() {
+            @Override
+            public java.awt.Component getTableCellRendererComponent(javax.swing.JTable t, Object v, boolean sel, boolean f, int r, int c) {
+                super.getTableCellRendererComponent(t, v, sel, f, r, c);
+                String s = String.valueOf(v);
+                if (!sel) setForeground(s.startsWith("Online") ? new java.awt.Color(0x16A34A) : s.startsWith("Slow") ? new java.awt.Color(0xD97706)
+                        : s.startsWith("Offline") ? new java.awt.Color(0xDC2626) : t.getForeground());
+                setFont(getFont().deriveFont(java.awt.Font.BOLD));
+                return this;
+            }
+        });
         add(top, BorderLayout.NORTH);
         JScrollPane scroll = new JScrollPane(table);
         scroll.setName("tut.devices");
@@ -87,7 +104,7 @@ class DevicesPanel extends JPanel {
 
         @Override public String getColumnName(int c) { return COLUMNS[c]; }
 
-        @Override public Class<?> getColumnClass(int c) { return c == 0 ? Boolean.class : c == 8 || c == 9 ? Long.class : String.class; }
+        @Override public Class<?> getColumnClass(int c) { return c == 0 ? Boolean.class : c == 10 || c == 11 ? Long.class : String.class; }
 
         @Override public boolean isCellEditable(int r, int c) { return c == 0; }
 
@@ -97,14 +114,17 @@ class DevicesPanel extends JPanel {
             return switch (c) {
                 case 0 -> d.selected;
                 case 1 -> d.name;
-                case 2 -> d.ip;
-                case 3 -> d.os;
-                case 4 -> d.ranks;
-                case 5 -> d.role;
-                case 6 -> d.status;
-                case 7 -> d.sources;
-                case 8 -> d.events;
-                case 9 -> d.alerts;
+                case 2 -> d.health;
+                case 3 -> d.ip;
+                case 4 -> d.os;
+                case 5 -> d.cores == 0 ? "-" : String.valueOf(d.cores);
+                case 6 -> d.ranks;
+                case 7 -> d.role;
+                case 8 -> d.status;
+                case 9 -> d.sources;
+                case 10 -> d.events;
+                case 11 -> d.alerts;
+                case 12 -> d.responseMs < 0 ? "-" : String.valueOf(d.responseMs);
                 default -> d.lastSeen == 0 ? "-" : SocWindow.time(d.lastSeen);
             };
         }

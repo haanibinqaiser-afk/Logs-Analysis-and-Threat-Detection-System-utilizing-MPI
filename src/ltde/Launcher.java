@@ -34,6 +34,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -49,18 +52,21 @@ import java.util.stream.Stream;
  * </ul>
  */
 public class Launcher extends JFrame {
-    static final int DAEMON_PORT = 40055;      // port of the MPJ Express daemon (conf/mpjexpress.conf)
+    static final int DAEMON_PORT = MpiSetup.DAEMON_PORT;   // port of the MPJ Express daemon (same on every computer)
     static final String FULL_NAME = "High-Performance Multi-Threaded Log Parsing and Threat Detection Engine";
+    /** How long a started job may take until every process has joined; after that the launcher gives up and cleans up. */
+    static final int JOIN_TIMEOUT_SECONDS = 90;
 
-    private final Path mpjHome = findMpjHome();
     private final Path appJar = findAppJar();
-    private final Path workDir = Path.of(System.getProperty("user.home"), "Documents", "LTDE");
+    private final Path mpjHome = MpiSetup.mpjSource(appJar);
+    private final Path workDir = MpiSetup.HOME;      // the same folder on every computer (see MpiSetup)
     private final String myIp = DeviceInfo.lanAddress();
     private final String myName = hostName();
 
     private final JRadioButton single = new JRadioButton("This computer only", true);
     private final JRadioButton multi = new JRadioButton("Several computers (distributed)");
     private final JRadioButton agent = new JRadioButton("Join as an agent (let the SOC computer use this PC)");
+    private final javax.swing.JTextField socKey = new javax.swing.JTextField(24), agentKey = new javax.swing.JTextField(24);
     private final JSpinner processes = new JSpinner(new SpinnerNumberModel(4, 1, 64, 1));
     private final JSpinner perComputer = new JSpinner(new SpinnerNumberModel(1, 1, 16, 1));
     private final DefaultTableModel computers = new DefaultTableModel(new Object[]{"Use", "IP address", "Computer name", "Status"}, 0) {
@@ -76,11 +82,51 @@ public class Launcher extends JFrame {
     private volatile Process running;
 
     /** Opens the launcher window. The launcher itself does not use MPI; it starts the MPI job. */
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        if (args.length > 0 && (args[0].equals("--agent") || args[0].equals("--stop-agent"))) {
+            headlessAgent(args);
+            return;
+        }
         SwingUtilities.invokeLater(() -> {
             FlatLightLaf.setup();
-            new Launcher().setVisible(true);
+            Launcher l = new Launcher();
+            // closing the launcher also stops a job it started and the MPJ daemon it started, so nothing is left running
+            // in the background (if the launcher is killed instead, the daemon's Guard notices and closes it by itself)
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                Process p = l.running;
+                if (p != null && p.isAlive()) MpiSetup.killTree(p.pid());
+                MpiSetup.releaseDaemon();
+            }));
+            l.setVisible(true);
         });
+    }
+
+    /**
+     * Agent without a window (Linux servers, see ltde-agent.sh): java -jar LTDE.jar --agent --key=KEY
+     * sets up the LTDE folder (~/ltde), saves the cluster key and starts the MPJ daemon with its Guard.
+     * --stop-agent stops them. The key can also come from the LTDE_KEY environment variable.
+     */
+    private static void headlessAgent(String[] args) throws Exception {
+        if (args[0].equals("--stop-agent")) {
+            MpiSetup.stopDaemon();
+            System.out.println("LTDE agent stopped.");
+            return;
+        }
+        String key = System.getenv().getOrDefault("LTDE_KEY", "");
+        for (String a : args) if (a.startsWith("--key=")) key = a.substring(6);
+        if (key.isBlank()) key = MpiSetup.readKey();
+        if (key.isBlank()) {
+            System.out.println("Give the cluster key shown on the SOC computer: --key=XXXX-XXXX-XXXX-XXXX-XXXX");
+            System.exit(2);
+        }
+        MpiSetup.install(findAppJar(), System.out::println);
+        MpiSetup.writeKey(key);
+        System.out.println("LTDE folder: " + MpiSetup.HOME + "   cluster key fingerprint: " + Seal.of(key).fingerprint);
+        boolean ok = MpiSetup.startDaemon(System.out::println, true);   // keeps running until --stop-agent
+        System.out.println(ok ? "LTDE agent running (until: --stop-agent). Add this computer on the SOC: " + DeviceInfo.lanAddress()
+                + "  (open TCP 25000-40100 from the SOC's network; keep port " + MpiSetup.INTERNAL_DAEMON_PORT + " closed)"
+                : "The agent did not start - see " + MpiSetup.HOME.resolve("daemon.log"));
+        System.exit(ok ? 0 : 1);
     }
 
     /** Builds the launcher window: the three modes, the computers table, the agent box and the start / output area. */
@@ -99,10 +145,10 @@ public class Launcher extends JFrame {
         help.addActionListener(e -> JOptionPane.showMessageDialog(this, "<html><body style='width:420px'>"
                 + "<b>One computer</b><br>Choose <i>This computer only</i>, pick the number of MPI processes, press <i>Start LTDE</i>.<br><br>"
                 + "<b>Several computers (same Wi-Fi or network cable)</b><ol>"
-                + "<li>Install Java and MPJ Express on every computer.</li>"
-                + "<li>Unzip LTDE into the <b>same folder</b> on every computer (for example C:\\LTDE).</li>"
+                + "<li>Unzip the <b>same LTDE version</b> on every computer (any folder). Nothing else needs to be installed: "
+                + "LTDE brings its own Java and MPJ Express and sets them up in " + MpiSetup.HOME + ".</li>"
                 + "<li>On every <b>other</b> computer: open this launcher, choose <i>Join as an agent</i>, press <i>Start agent</i>. "
-                + "If Windows Firewall asks about Java, press <i>Allow</i>.</li>"
+                + "When Windows asks for permission (to open the firewall), press <i>Yes</i>.</li>"
                 + "<li>On <b>your</b> computer (the SOC server): choose <i>Several computers</i>, press "
                 + "<i>Find computers on my network</i> (or <i>Add IP...</i> with the address shown on the agent), then <i>Start LTDE</i>.</li></ol>"
                 + "Your computer becomes MPI rank 0 and shows the window; every agent collects its own logs and helps with analysis.</body></html>",
@@ -143,11 +189,19 @@ public class Launcher extends JFrame {
         JButton check = new JButton("Check connections");
         check.addActionListener(e -> checkComputers());
         computersCard.setBorder(cardBorder("2. Computers"));
-        computersCard.add(row(find, add, remove, check, new JLabel("   Processes per computer:"), perComputer), BorderLayout.NORTH);
+        JButton newKey = new JButton("New key");
+        newKey.setToolTipText("Make a new random cluster key (then enter it on every agent)");
+        newKey.addActionListener(e -> socKey.setText(Seal.newPassphrase()));
+        socKey.setText(MpiSetup.readKey());
+        socKey.setFont(new Font(Font.MONOSPACED, Font.BOLD, 13));
+        JPanel computerRows = new JPanel(new java.awt.GridLayout(2, 1));
+        computerRows.add(row(find, add, remove, check, new JLabel("   Processes per computer:"), perComputer));
+        computerRows.add(row(new JLabel("Cluster key:"), socKey, newKey,
+                hint("  type the SAME key on every agent - jobs are signed with it and all traffic is encrypted")));
+        computersCard.add(computerRows, BorderLayout.NORTH);
         computersCard.add(tableScroll, BorderLayout.CENTER);
-        Path folder = appJar.getParent().getFileName().toString().equals("app") ? appJar.getParent().getParent() : appJar.getParent();
-        computersCard.add(hint("<html>On every other computer: unzip LTDE into <b>the same folder as here</b> (" + folder
-                + "), open the launcher and choose <b>Join as an agent</b>. Allow Java through the Windows Firewall when asked.</html>"),
+        computersCard.add(hint("<html>On every other computer: unzip the same LTDE version (any folder), open the launcher and choose "
+                + "<b>Join as an agent</b>. Press <b>Yes</b> when Windows asks for permission (firewall).</html>"),
                 BorderLayout.SOUTH);
 
         // ---- agent mode
@@ -157,9 +211,16 @@ public class Launcher extends JFrame {
         JButton stopAgent = new JButton("Stop agent");
         stopAgent.addActionListener(e -> new Thread(this::stopDaemon).start());
         agentCard.add(new JLabel("<html><span style='font-size:14px'>Tell the SOC computer this address: <b>" + myIp
-                + "</b> &nbsp;(" + myName + ")</span><br>Starting the agent starts the MPJ Express daemon (port " + DAEMON_PORT
-                + "). The SOC computer will then start an LTDE process here when it launches.</html>"), BorderLayout.NORTH);
-        agentCard.add(row(startAgent, stopAgent), BorderLayout.CENTER);
+                + "</b> &nbsp;(" + myName + ")</span><br>Starting the agent sets up LTDE in " + MpiSetup.HOME
+                + ", opens the firewall and starts the MPJ Express daemon (port " + DAEMON_PORT
+                + "). The SOC computer will then start an LTDE process here when it launches.<br><b>Keep this window open</b> "
+                + "(minimised is fine): closing it stops the agent, so nothing stays running in the background.</html>"), BorderLayout.NORTH);
+        agentKey.setText(MpiSetup.readKey());
+        agentKey.setFont(new Font(Font.MONOSPACED, Font.BOLD, 13));
+        JPanel agentRows = new JPanel(new java.awt.GridLayout(2, 1));
+        agentRows.add(row(new JLabel("Cluster key (shown on the SOC computer):"), agentKey));
+        agentRows.add(row(startAgent, stopAgent, hint("   the agent only accepts jobs signed with this key")));
+        agentCard.add(agentRows, BorderLayout.CENTER);
 
         // ---- start + output
         start.setFont(start.getFont().deriveFont(Font.BOLD, 15f));
@@ -185,12 +246,21 @@ public class Launcher extends JFrame {
         root.add(center, BorderLayout.CENTER);
         setContentPane(root);
 
-        environment.setText("<html>&nbsp;&nbsp;MPJ Express: " + (mpjHome != null ? "<b>found</b> (" + mpjHome + ")" : "<b style='color:#DC2626'>NOT FOUND</b>")
-                + "<br>&nbsp;&nbsp;This computer: " + myName + " (" + myIp + ") &middot; agent: " + (daemonRunning("127.0.0.1") ? "running" : "not running")
-                + "</html>");
+        refreshEnvironment();
         say("LTDE files: " + appJar);
-        if (mpjHome == null) say("Install MPJ Express (e.g. into C:\\mpj-v0_44) and set MPJ_HOME, then restart the launcher.");
+        if (mpjHome == null && !Files.exists(MpiSetup.MPJ.resolve("lib").resolve("starter.jar"))) {
+            say("MPJ Express was not found: it should be in the 'mpj' folder next to LTDE.jar. Unzip the complete LTDE package again.");
+        }
         updateMode();
+    }
+
+    /** The line next to the Start button: where MPJ Express comes from and whether this computer's agent runs. */
+    private void refreshEnvironment() {
+        boolean daemon = daemonRunning("127.0.0.1");
+        SwingUtilities.invokeLater(() -> environment.setText("<html>&nbsp;&nbsp;MPJ Express: "
+                + (mpjHome != null ? "<b>ready</b> (" + mpjHome + ")" : "<b style='color:#DC2626'>NOT FOUND</b>")
+                + "<br>&nbsp;&nbsp;This computer: " + myName + " (" + myIp + ") &middot; agent: " + (daemon ? "running" : "not running")
+                + "</html>"));
     }
 
     /** Shows only the parts of the window that belong to the chosen mode. */
@@ -204,74 +274,275 @@ public class Launcher extends JFrame {
 
     // ------------------------------------------------------------------ starting LTDE
 
-    /** Start button: checks that MPJ Express was found, then starts LTDE on this PC or on several PCs (in a background thread). */
+    /** Start button: sets up the shared LTDE folder, then starts LTDE on this PC or on several PCs (in a background thread). */
     private void startClicked() {
         if (running != null && running.isAlive()) {
-            JOptionPane.showMessageDialog(this, "LTDE is already running. Close its window first.");
+            JOptionPane.showMessageDialog(this, "LTDE is already running. Close its window first (closing this launcher also stops it).");
             return;
         }
-        if (mpjHome == null) {
-            JOptionPane.showMessageDialog(this, "MPJ Express was not found. Install it and set MPJ_HOME.");
-            return;
-        }
+        start.setEnabled(false);
         new Thread(() -> {
             try {
                 prepareWorkFolder();
-                if (single.isSelected()) {
-                    launch(List.of("-np", String.valueOf(processes.getValue()), "-dev", "multicore"));
-                } else {
-                    launchDistributed();
-                }
+                // a job ends with exit code 75 when "Restart cluster" was pressed: then it is started again
+                int code;
+                do {
+                    if (single.isSelected()) {
+                        code = launch(List.of("-np", String.valueOf(processes.getValue()), "-dev", "multicore"), List.of(), List.of(), List.of(), 1);
+                    } else {
+                        code = launchDistributed();
+                    }
+                    if (code == Main.EXIT_RESTART) say("Restarting the cluster (re-adding every agent that answers now) ...");
+                } while (code == Main.EXIT_RESTART);
             } catch (Exception ex) {
                 say("Could not start: " + ex.getMessage());
+            } finally {
+                SwingUtilities.invokeLater(() -> start.setEnabled(true));
             }
         }).start();
     }
 
-    /** Several-computers mode: makes sure this PC's daemon runs, keeps only the reachable agents, writes machines.txt with THIS PC first (so it becomes rank 0) and starts the MPI job. */
-    private void launchDistributed() throws Exception {
-        if (!daemonRunning("127.0.0.1")) startDaemon();              // this PC needs a daemon too
-        List<String> machines = new ArrayList<>();
-        machines.add(myIp);                                            // first line = rank 0 = SOC server
+    /**
+     * Several-computers mode: opens the firewall, (re)starts this PC's daemon, keeps only the reachable agents, picks
+     * the address of this PC that the agents can reach, frees the starter's port, writes machines.txt with THIS PC
+     * first (so it becomes rank 0) and starts the MPI job.
+     */
+    private int launchDistributed() throws Exception {
+        String key = socKey.getText().trim();
+        if (key.isEmpty()) {
+            key = Seal.newPassphrase();
+            String k = key;
+            SwingUtilities.invokeLater(() -> socKey.setText(k));
+            say("A cluster key was created: " + key + "  - type it into the launcher of every agent, then press Start agent there.");
+        }
+        MpiSetup.writeKey(key);
+        say("Cluster key fingerprint: " + Seal.of(key).fingerprint + " (the agents show the same fingerprint when their key is right)");
+        MpiSetup.ensureFirewall(this::say);
+        if (!MpiSetup.startDaemon(this::say)) {
+            say("The MPJ daemon on this computer did not start. Details: " + MpiSetup.HOME.resolve("daemon.log"));
+            return 1;
+        }
+        refreshEnvironment();
+        List<String> agents = new ArrayList<>();
+        List<Integer> agentRows = new ArrayList<>();
+        // check every ticked computer at the same time (100 computers that do not answer would otherwise take minutes)
+        Map<Integer, java.util.concurrent.Future<Boolean>> answers = new java.util.LinkedHashMap<>();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(64);
         for (int r = 1; r < computers.getRowCount(); r++) {
             if (!(Boolean) computers.getValueAt(r, 0)) continue;
-            String ip = (String) computers.getValueAt(r, 1);
-            if (daemonRunning(ip)) {
-                machines.add(ip);
+            String ip = ((String) computers.getValueAt(r, 1)).trim();
+            answers.put(r, pool.submit(() -> daemonRunning(ip)));
+        }
+        pool.shutdown();
+        for (Map.Entry<Integer, java.util.concurrent.Future<Boolean>> e : answers.entrySet()) {
+            int r = e.getKey();
+            String ip = ((String) computers.getValueAt(r, 1)).trim();
+            boolean up;
+            try {
+                up = e.getValue().get();
+            } catch (Exception ex) {
+                up = false;
+            }
+            if (up) {
+                agents.add(ip);
+                agentRows.add(r);
                 setStatus(r, "Agent ready");
             } else {
                 setStatus(r, "Not reachable - skipped");
-                say("Skipping " + ip + ": no agent running there.");
+                say("Skipping " + ip + ": no agent answers there (agent not started, or blocked by a firewall).");
+            }
+        }
+        if (agents.isEmpty()) say("No agent is reachable, so LTDE runs on this computer only.");
+        String soc = MpiSetup.socAddress(agents, myIp);
+        if (!soc.equals(myIp)) say("The agents reach this computer at " + soc + ", so that address is used.");
+        List<String> machines = new ArrayList<>();
+        machines.add(soc);                                             // first line = rank 0 = SOC server
+        machines.addAll(agents);
+        int per = (Integer) perComputer.getValue();
+        int code = launchNetwork(machines, machines.size() * per, per, soc, List.of(), List.of());
+        for (int i = 0; i < agentRows.size(); i++) setStatus(agentRows.get(i), code != NOT_JOINED ? "Joined" : "Did not join - see below");
+        return code;
+    }
+
+    /** Exit code used when the job never came together. */
+    static final int NOT_JOINED = -2;
+
+    /**
+     * Starts a niodev job on the given computers. Paths in the job are RELATIVE (LTDE.jar, mpj, ".") so they are valid on
+     * every computer, Windows or Linux; the job is signed with the cluster key (--auth), which every agent's Guard checks.
+     */
+    private int launchNetwork(List<String> names, int np, int per, String soc, List<String> extraApp, List<String> jvm) throws Exception {
+        int port = MpiSetup.freeStarterPort(this::say);
+        List<String> machines = new ArrayList<>();          // addresses only (the starter gets a private hosts file)
+        for (String m : names) {
+            try {
+                machines.add(java.net.InetAddress.getByName(m.trim()).getHostAddress());
+            } catch (Exception e) {
+                say("Cannot find the computer '" + m + "' on the network - skipped.");
             }
         }
         Path file = workDir.resolve("machines.txt");
         Files.write(file, machines);
-        int np = machines.size() * (Integer) perComputer.getValue();
-        say("Computers: " + String.join(", ", machines) + "  ->  " + np + " MPI processes");
-        launch(List.of("-np", String.valueOf(np), "-dev", "niodev", "-machinesfile", file.toString()));
+        say("Computers: " + String.join(", ", machines) + "  ->  " + np + " MPI processes (starter port " + port + ")");
+        List<String> app = new ArrayList<>(List.of("--soc=" + soc));     // --soc: see Main.fixNiodevStart
+        app.addAll(extraApp);
+        List<String> jvmArgs = new ArrayList<>(jvm);
+        jvmArgs.addAll(List.of("-cp", "LTDE.jar"));
+        Seal seal = Seal.of(MpiSetup.readKey());
+        List<String> signed = new ArrayList<>(app);
+        signed.add("--auth=" + seal.token(Guard.jobText(app, jvmArgs)));
+        return launch(List.of("-np", String.valueOf(np), "-dev", "niodev", "-machinesfile", "machines.txt", "-wdir", "."),
+                jvm, signed, machines, per);
     }
 
-    /** Runs MPJ Express's starter (what mpjrun.bat does) with our jar, and shows its output. */
-    private void launch(List<String> mpjOptions) throws Exception {
-        List<String> cmd = new ArrayList<>(List.of("java", "-jar", mpjHome.resolve("lib").resolve("starter.jar").toString()));
+    /**
+     * Runs MPJ Express's starter (what mpjrun.bat does) with LTDE.jar from the shared folder and shows its output.
+     * A watchdog makes sure a job that cannot start never hangs: if not every process has joined in time, or a process
+     * reports an error, the starter and everything it started are stopped and the launcher says which computer did not
+     * join. When LTDE closes, agents that do not stop within 10 s are stopped too. Returns LTDE's exit code
+     * ({@link Main#EXIT_RESTART} = start again), or {@link #NOT_JOINED}.
+     *
+     * @param machines the computers in rank order (only used to explain a failure); per = processes per computer
+     */
+    private int launch(List<String> mpjOptions, List<String> jvmOptions, List<String> appArgs, List<String> machines, int per) throws Exception {
+        boolean network = mpjOptions.contains("niodev");
+        List<String> cmd = new ArrayList<>(List.of(MpiSetup.java().toString()));
+        if (network) cmd.add("-Djdk.net.hosts.file=" + MpiSetup.starterHostsFile(machines));   // no slow reverse-DNS look-ups
+        cmd.addAll(List.of("-jar", MpiSetup.MPJ.resolve("lib").resolve("starter.jar").toString()));
         cmd.addAll(mpjOptions);
-        cmd.addAll(List.of("-cp", appJar.toString(), "ltde.Main"));
+        if (!network) cmd.addAll(List.of("-wdir", MpiSetup.HOME.toString()));
+        cmd.addAll(jvmOptions);
+        cmd.addAll(List.of("-cp", network ? "LTDE.jar" : MpiSetup.JAR.toString(), "ltde.Main"));
+        cmd.addAll(appArgs);
         ProcessBuilder pb = new ProcessBuilder(cmd).directory(workDir.toFile()).redirectErrorStream(true);
-        pb.environment().put("MPJ_HOME", mpjHome.toString());
+        pb.environment().put("MPJ_HOME", network ? "mpj" : MpiSetup.MPJ.toString());   // relative: the same on every computer
         pb.environment().put("JAVA_TOOL_OPTIONS", "-Xmx2g");
-        say("> " + String.join(" ", cmd));
-        running = pb.start();
-        SwingUtilities.invokeLater(() -> start.setEnabled(false));
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(running.getInputStream()))) {
-            for (String line; (line = r.readLine()) != null; ) if (!line.startsWith("Picked up JAVA_TOOL_OPTIONS")) say(line);
+        List<String> shown = new ArrayList<>();
+        for (String c : cmd) shown.add(c.startsWith("--auth=") ? "--auth=(signed token)" : c);
+        say("> " + String.join(" ", shown));
+        Process p = pb.start();
+        running = p;
+        int np = 1;
+        for (int i = 0; i + 1 < mpjOptions.size(); i++) if (mpjOptions.get(i).equals("-np")) np = Integer.parseInt(mpjOptions.get(i + 1));
+        long joinLimit = (JOIN_TIMEOUT_SECONDS + (long) np) * 1000L;      // more processes need longer to start
+        AtomicBoolean ready = new AtomicBoolean(), stopped = new AtomicBoolean();
+        int[] exitCode = {0};
+        Set<Integer> startedRanks = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        long t0 = System.currentTimeMillis();
+        Thread watchdog = new Thread(() -> {
+            while (p.isAlive() && !ready.get()) {
+                if (System.currentTimeMillis() - t0 > joinLimit) {
+                    say("Not every process joined within " + joinLimit / 1000 + " s - stopping the job.");
+                    stopped.set(true);
+                    MpiSetup.killTree(p.pid());
+                    break;
+                }
+                MpiSetup.sleep(500);
+            }
+        });
+        watchdog.setDaemon(true);
+        watchdog.start();
+        int startingLines = 0;
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            for (String line; (line = r.readLine()) != null; ) {
+                if (line.startsWith("Picked up JAVA_TOOL_OPTIONS")) continue;
+                if (line.contains(MpiSetup.READY)) {
+                    ready.set(true);
+                    say(String.format("All %d processes joined in %.1f s%s - the LTDE window is opening on this computer.", np,
+                            (System.currentTimeMillis() - t0) / 1000.0, line.contains("encrypted") ? " (traffic encrypted, key "
+                                    + line.substring(line.lastIndexOf(' ') + 1) + ")" : ""));
+                    continue;
+                }
+                if (line.startsWith(Main.EXIT_MARK)) {          // LTDE closed: agents that hang are stopped after 10 s
+                    try {
+                        exitCode[0] = Integer.parseInt(line.substring(Main.EXIT_MARK.length()).trim());
+                    } catch (NumberFormatException ignored) { }
+                    Thread cleanup = new Thread(() -> {
+                        if (!p.isAlive()) return;
+                        MpiSetup.sleep(10_000);
+                        if (p.isAlive()) MpiSetup.killTree(p.pid());
+                    });
+                    cleanup.setDaemon(true);
+                    cleanup.start();
+                    continue;
+                }
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("Starting process <(\\d+)>").matcher(line);
+                if (m.find()) {
+                    startedRanks.add(Integer.parseInt(m.group(1)));
+                    if (np > 8 && ++startingLines > 3) {           // a 100-process job: do not print 100 lines
+                        if (startingLines % 25 == 0) say("... " + startingLines + " processes started");
+                        continue;
+                    }
+                }
+                if (line.startsWith("Stopping Process") && np > 8) continue;
+                say(line);
+                // a process failed: MPJ's starter would wait for it forever, so stop the job now
+                if (!ready.get() && !stopped.get() && (line.contains("mpi.MPIException") || line.contains("UnknownHostException")
+                        || line.contains("Exception in thread \"main\""))) {
+                    stopped.set(true);
+                    say("A process could not join the MPI job - stopping the job.");
+                    MpiSetup.killTree(p.pid());
+                }
+            }
         }
-        say("LTDE closed (exit code " + running.waitFor() + ").");
-        SwingUtilities.invokeLater(() -> start.setEnabled(true));
+        int exit = p.waitFor();
+        if (!ready.get()) {
+            explainFailure(machines, per, startedRanks);
+            refreshEnvironment();
+            return NOT_JOINED;
+        }
+        say("LTDE closed (exit code " + (exitCode[0] != 0 ? exitCode[0] : exit) + ").");
+        refreshEnvironment();
+        return exitCode[0];
     }
 
-    /** Creates Documents\LTDE and copies the real sample logs there (LTDE writes its timing logs there too). */
+    /** After a failed start: says which computers never started their process and what usually causes it. */
+    /** The reason of this computer's Guard's last refusal in the last 3 minutes, or "". */
+    private static String lastLocalRefusal() {
+        try {
+            List<String> lines = Files.readAllLines(MpiSetup.HOME.resolve("guard.log"));
+            for (int i = lines.size() - 1; i >= 0; i--) {
+                String l = lines.get(i);
+                int at = l.indexOf("REFUSED a job");
+                if (at < 0) continue;
+                java.time.LocalDateTime t = java.time.LocalDateTime.parse(l.substring(0, l.indexOf(' ')).trim());
+                if (t.isBefore(java.time.LocalDateTime.now().minusMinutes(3))) return "";
+                int colon = l.indexOf(": ", at);
+                return colon < 0 ? l.substring(at) : l.substring(colon + 2);
+            }
+        } catch (Exception ignored) { }
+        return "";
+    }
+
+    private void explainFailure(List<String> machines, int per, Set<Integer> startedRanks) {
+        List<String> missing = new ArrayList<>();
+        for (int i = 0; i < machines.size(); i++) {
+            boolean any = false;
+            for (int k = 0; k < per; k++) any |= startedRanks.contains(i * per + k);
+            if (!any) missing.add(machines.get(i));
+        }
+        if (machines.isEmpty()) {
+            say("LTDE did not start. See the messages above.");
+        } else if (!missing.isEmpty() && !lastLocalRefusal().isEmpty()) {
+            say("No LTDE process started on: " + String.join(", ", missing) + ". This computer's Guard refused the job: "
+                    + lastLocalRefusal() + (lastLocalRefusal().contains("key") ? "" : " - simply press Start LTDE again."));
+        } else if (!missing.isEmpty()) {
+            say("No LTDE process started on: " + String.join(", ", missing) + ". Most often its CLUSTER KEY is different (its "
+                    + MpiSetup.HOME.resolve("guard.log") + " then says REFUSED). Otherwise open the launcher of the SAME "
+                    + "LTDE version there and press 'Start agent' again (it sets up " + MpiSetup.HOME + "); details are in its "
+                    + MpiSetup.HOME.resolve("daemon.log") + ".");
+        } else {
+            say("If an agent's " + MpiSetup.HOME.resolve("guard.log") + " says REFUSED, its cluster key differs from this computer's key.");
+            say("Every process started, but they could not connect to each other. The computers must reach each other on "
+                    + "TCP ports 25000-40100: press 'Start agent' on every agent and accept the Windows permission question "
+                    + "(it opens the firewall), and check that they are on a network that allows it.");
+        }
+        say("The job was stopped and cleaned up - you can press Start LTDE again.");
+    }
+
+    /** Sets up the shared folder (MPJ Express + LTDE.jar) and copies the real sample logs there (LTDE writes its timing logs there too). */
     private void prepareWorkFolder() throws Exception {
-        Files.createDirectories(workDir);
+        MpiSetup.install(appJar, this::say);
         Path samples = appJar.getParent().resolve("real_samples");
         if (!Files.isDirectory(samples)) samples = appJar.getParent().getParent().resolve("real_samples");
         Path target = workDir.resolve("real_samples");
@@ -281,23 +552,53 @@ public class Launcher extends JFrame {
                 for (Path f : s.toList()) Files.copy(f, target.resolve(f.getFileName()));
             }
         }
+        // saved speed tests of older versions (they used Documents\LTDE) are kept
+        Path oldLogs = Path.of(System.getProperty("user.home"), "Documents", "LTDE", "timing_logs");
+        Path newLogs = workDir.resolve("timing_logs");
+        if (Files.isDirectory(oldLogs) && !Files.isDirectory(newLogs)) {
+            Files.createDirectories(newLogs);
+            try (Stream<Path> s = Files.list(oldLogs)) {
+                for (Path f : s.toList()) Files.copy(f, newLogs.resolve(f.getFileName()));
+            }
+        }
     }
 
     // ------------------------------------------------------------------ computers and the MPJ daemon
 
-    /** Looks at every address of this PC's network (x.x.x.1 - 254) for a running MPJ daemon, 64 at a time. */
+    /** The x.y.z. prefixes of every network this PC is on: the LAN, but also virtual switches (Hyper-V, VMware, VirtualBox). */
+    private static List<String> localPrefixes(Set<String> ownAddresses) {
+        Set<String> prefixes = new java.util.LinkedHashSet<>();
+        try {
+            for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (InetAddress a : java.util.Collections.list(ni.getInetAddresses())) {
+                    if (a instanceof java.net.Inet4Address && a.isSiteLocalAddress()) {
+                        String ip = a.getHostAddress();
+                        ownAddresses.add(ip);
+                        prefixes.add(ip.substring(0, ip.lastIndexOf('.') + 1));
+                    }
+                }
+            }
+        } catch (Exception ignored) { }
+        return new ArrayList<>(prefixes);
+    }
+
+    /** Looks at every address (x.y.z.1 - 254) of every network of this PC for a running MPJ daemon, 64 at a time. */
     private void findComputers() {
-        String prefix = myIp.substring(0, myIp.lastIndexOf('.') + 1);
-        say("Searching " + prefix + "1-254 for computers running the LTDE agent...");
+        Set<String> own = new java.util.HashSet<>();
+        List<String> prefixes = localPrefixes(own);
+        say("Searching " + String.join("*, ", prefixes) + "* for computers running the LTDE agent...");
         new Thread(() -> {
             ExecutorService pool = Executors.newFixedThreadPool(64);
             List<String> found = java.util.Collections.synchronizedList(new ArrayList<>());
-            for (int i = 1; i <= 254; i++) {
-                String ip = prefix + i;
-                if (ip.equals(myIp)) continue;
-                pool.submit(() -> {
-                    if (daemonRunning(ip)) found.add(ip);
-                });
+            for (String prefix : prefixes) {
+                for (int i = 1; i <= 254; i++) {
+                    String ip = prefix + i;
+                    if (own.contains(ip)) continue;
+                    pool.submit(() -> {
+                        if (daemonRunning(ip)) found.add(ip);
+                    });
+                }
             }
             pool.shutdown();
             try {
@@ -353,63 +654,39 @@ public class Launcher extends JFrame {
 
     /** True if an MPJ daemon answers on that computer. */
     static boolean daemonRunning(String host) {
-        try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress(host, DAEMON_PORT), 500);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
+        return MpiSetup.daemonRunning(host);
     }
 
-    /** Agent mode: starts the MPJ Express daemon and waits until it answers on its port. */
+    /** Agent mode: sets up the shared folder, opens the firewall and (re)starts the MPJ daemon from it. */
     private void startDaemon() {
-        if (daemonRunning("127.0.0.1")) {
-            say("The agent (MPJ daemon) is already running on this computer. Address: " + myIp);
-            return;
+        try {
+            String key = agentKey.getText().trim();
+            if (key.isEmpty()) {
+                say("Enter the cluster key shown in the SOC computer's launcher first.");
+                return;
+            }
+            MpiSetup.install(appJar, this::say);
+            MpiSetup.writeKey(key);
+            say("Cluster key saved (fingerprint " + Seal.of(key).fingerprint + " - it must match the SOC computer's).");
+            MpiSetup.ensureFirewall(this::say);
+            say("Starting the agent (MPJ daemon)...");
+            boolean ok = MpiSetup.startDaemon(this::say);
+            say(ok ? "Agent running. Give this address to the SOC computer: " + myIp + "  (keep this launcher open - closing it stops the agent)"
+                    : "The agent did not start. Details: " + MpiSetup.HOME.resolve("daemon.log"));
+        } catch (Exception e) {
+            say("Could not start the agent: " + e.getMessage());
         }
-        say("Starting the agent (MPJ daemon)...");
-        runMpjDaemon("-boot");
-        for (int i = 0; i < 20 && !daemonRunning("127.0.0.1"); i++) sleep(500);
-        say(daemonRunning("127.0.0.1") ? "Agent running. Give this address to the SOC computer: " + myIp
-                : "The agent did not start. Check that MPJ_HOME is correct.");
+        refreshEnvironment();
     }
 
     /** Stops the MPJ Express daemon on this computer. */
     private void stopDaemon() {
-        runMpjDaemon("-halt");
+        MpiSetup.stopDaemon();
         say("Agent stopped.");
-    }
-
-    /** Runs MPJ Express's mpjdaemon.bat with -boot (start) or -halt (stop). */
-    private void runMpjDaemon(String option) {
-        if (mpjHome == null) {
-            say("MPJ Express not found.");
-            return;
-        }
-        try {
-            ProcessBuilder pb = new ProcessBuilder("cmd", "/c", mpjHome.resolve("bin").resolve("mpjdaemon.bat").toString(), option);
-            pb.environment().put("MPJ_HOME", mpjHome.toString());
-            pb.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor(30, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            say("Could not run the MPJ daemon: " + e.getMessage());
-        }
+        refreshEnvironment();
     }
 
     // ------------------------------------------------------------------ helpers
-
-    /** MPJ_HOME, or a folder like C:\mpj-v0_44 that contains lib\starter.jar. */
-    static Path findMpjHome() {
-        String env = System.getenv("MPJ_HOME");
-        if (env != null && Files.exists(Path.of(env, "lib", "starter.jar"))) return Path.of(env);
-        for (Path root : new Path[]{Path.of("C:\\"), Path.of(System.getProperty("user.home"))}) {
-            try (Stream<Path> s = Files.list(root)) {
-                for (Path p : s.toList()) {
-                    if (p.getFileName().toString().toLowerCase().startsWith("mpj") && Files.exists(p.resolve("lib").resolve("starter.jar"))) return p;
-                }
-            } catch (Exception ignored) { }
-        }
-        return null;
-    }
 
     /** The jar this launcher was started from (it also contains the MPI program). */
     static Path findAppJar() {

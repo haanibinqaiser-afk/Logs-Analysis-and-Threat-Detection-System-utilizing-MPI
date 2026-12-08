@@ -1,0 +1,17 @@
+title: Windows audit policy changed
+id: ltde-0011
+status: stable
+description: The system audit policy was changed (event 4719). Attackers turn off auditing so their actions are not logged.
+tags:
+    - attack.defense_evasion
+    - attack.t1562.002
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: '4719'
+    condition: selection
+falsepositives:
+    - Group Policy updates by administrators
+level: medium

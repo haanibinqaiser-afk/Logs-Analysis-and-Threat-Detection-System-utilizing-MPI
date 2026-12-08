@@ -20,6 +20,8 @@ public class DeviceInfo implements Serializable {
     public boolean admin;
     /** Only the first rank on each computer reads that computer's logs (so logs are not collected twice). */
     public boolean collector;
+    /** Stress test: this "computer" is simulated by an MPI process on the SOC's PC. */
+    public boolean simulated;
 
     /** Describes the computer this MPI process runs on: name, network address, Windows version, CPU cores and admin rights. */
     public static DeviceInfo ofThisMachine(int rank) {
@@ -34,6 +36,19 @@ public class DeviceInfo implements Serializable {
         } catch (Exception e) {
             d.host = "device-" + rank;
         }
+        return d;
+    }
+
+    /** Stress test: a made-up computer (SIM-001 ...) with its own name, address, system and number of cores. */
+    public static DeviceInfo simulated(int rank) {
+        DeviceInfo d = new DeviceInfo();
+        d.rank = rank;
+        d.host = String.format("SIM-%03d", rank);
+        d.ip = "10.77." + (rank / 250) + "." + (rank % 250 + 1);
+        d.os = rank % 3 == 2 ? "Ubuntu 24.04 (simulated)" : "Windows 11 (simulated)";
+        d.cores = 2 + (rank * 3) % 15;              // 2 to 16 cores, so load balancing has different weights
+        d.admin = true;
+        d.simulated = true;
         return d;
     }
 
@@ -59,6 +74,7 @@ public class DeviceInfo implements Serializable {
 
     /** True if LTDE runs with administrator rights ("net session" only works for administrators). Needed to read the Security log. */
     static boolean isAdmin() {
+        if (!isWindows()) return "root".equals(System.getProperty("user.name"));
         try {
             Process p = new ProcessBuilder("net", "session").redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();

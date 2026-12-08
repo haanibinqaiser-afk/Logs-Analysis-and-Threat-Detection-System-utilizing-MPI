@@ -21,7 +21,7 @@ public final class Analyzer {
 
     /** What one thread / one MPI process found. Serializable so it can be sent with MPI Gather. */
     public static class Result implements Serializable {
-        private static final long serialVersionUID = 1L;
+        private static final long serialVersionUID = 2L;
 
         public int rank;
         public String host = "";
@@ -35,6 +35,12 @@ public final class Analyzer {
         public final List<String> sources = new ArrayList<>();               // log sources this device reads
         public long computeMs;                               // time this process spent working
         public int threads;
+        public int round;                                    // the round this answers (see Command.round)
+        public String error;                                 // what went wrong on that computer (null = fine)
+        public String reply;                                 // RESPOND: what the response action did
+        public Map<Long, String> rendered;                   // RENDER: record number -> readable message
+        public boolean missing;                              // set by rank 0: this process did not answer in time
+        public String rerunBy;                               // set by rank 0: its piece was analysed by another process instead
 
         /** Adds another result into this one (the "reduce" step). */
         public void merge(Result o) {
@@ -88,6 +94,7 @@ public final class Analyzer {
             r.levels[e.level.ordinal()]++;
             if (r.events.size() < keep) r.events.add(e);
             Detector.check(e, r.alerts);
+            Sigma.check(e, line, r.alerts);
             if (Detector.isFailedLogin(e)) {
                 String who = Detector.attacker(e);
                 r.failedLogins.merge(who, 1, Integer::sum);

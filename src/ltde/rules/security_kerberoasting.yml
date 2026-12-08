@@ -1,0 +1,20 @@
+title: Possible Kerberoasting (weak RC4 service ticket)
+id: ltde-0012
+status: stable
+description: A Kerberos service ticket was requested with the old RC4 encryption (event 4769, type 0x17). Attackers request these to crack service account passwords offline. Seen on domain controllers.
+tags:
+    - attack.credential_access
+    - attack.t1558.003
+logsource:
+    product: windows
+    service: security
+detection:
+    selection:
+        EventID: '4769'
+        TicketEncryptionType: '0x17'
+    filter_machine:
+        ServiceName|endswith: '$'
+    condition: selection and not filter_machine
+falsepositives:
+    - Old applications that only support RC4
+level: high

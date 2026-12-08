@@ -2,3 +2,7 @@
 timing_logs/
 watch/
 real_samples/*_x*.log
+
+# build staging and unzipped test copies (duplicates of release/LTDE)
+build/image/
+release/LTDE-win64/

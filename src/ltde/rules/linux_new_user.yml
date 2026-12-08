@@ -1,0 +1,23 @@
+title: New Linux user or group created
+id: ltde-0016
+status: stable
+description: A new local user account or group was created on a Linux machine.
+tags:
+    - attack.persistence
+    - attack.t1136.001
+logsource:
+    product: linux
+    service: auth
+detection:
+    selection:
+        program:
+            - 'useradd'
+            - 'adduser'
+            - 'groupadd'
+        message|contains:
+            - 'new user'
+            - 'new group'
+    condition: selection
+falsepositives:
+    - Administrators and package installs that create service users
+level: medium

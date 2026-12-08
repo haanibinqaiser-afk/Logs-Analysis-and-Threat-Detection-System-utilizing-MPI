@@ -1,0 +1,27 @@
+title: Service installed from a user or temp folder
+id: ltde-0022
+status: stable
+description: A new Windows service runs a program from a user, public or temp folder, or through cmd/PowerShell. Legitimate services live in Program Files or Windows; attackers (and tools like PsExec) do this.
+tags:
+    - attack.persistence
+    - attack.t1543.003
+    - attack.execution
+    - attack.t1569.002
+logsource:
+    product: windows
+    service: system
+detection:
+    selection:
+        EventID: '7045'
+        ImagePath|contains:
+            - '\Users\Public\'
+            - '\AppData\'
+            - '\Temp\'
+            - 'cmd.exe /c'
+            - 'cmd /c'
+            - 'powershell'
+            - '\PerfLogs\'
+    condition: selection
+falsepositives:
+    - Badly packaged software
+level: high

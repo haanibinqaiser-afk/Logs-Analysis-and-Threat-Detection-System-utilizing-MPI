@@ -30,7 +30,7 @@ class LogsPanel extends JPanel {
     private final JComboBox<String> device = new JComboBox<>();
     private final boolean[] updating = {false};
     private final JLabel count = new JLabel();
-    private final JTextArea detail = new JTextArea("Click a log line to see all of it.");
+    private final JTextArea detail = new JTextArea("Click a log line to see it here. Double-click (or Enter) to open all its properties: what the event means, every field, the full text and the alerts it caused.");
     private List<LogEvent> rows = new ArrayList<>();
     private final Model model = new Model();
 
@@ -66,9 +66,27 @@ class LogsPanel extends JPanel {
             int r = table.getSelectedRow();
             if (r < 0 || r >= rows.size()) return;
             LogEvent ev = rows.get(r);
-            detail.setText(SocWindow.time(ev.time) + "   " + ev.device + "   " + ev.source + "   " + ev.level + "   event " + ev.eventId
-                    + (ev.ip != null ? "   address " + ev.ip : "") + (ev.user != null ? "   user " + ev.user : "") + "\n\n" + ev.message);
-            detail.setCaretPosition(0);
+            if (ev.raw) {                       // loaded in Windows' fast raw format: fetch the readable text now
+                window.render(ev, () -> {
+                    model.fireTableRowsUpdated(r, r);
+                    int now = table.getSelectedRow();
+                    if (now >= 0 && now < rows.size() && rows.get(now) == ev) showDetail(ev);
+                });
+            }
+            showDetail(ev);
+        });
+        table.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                int r = table.getSelectedRow();
+                if (e.getClickCount() == 2 && r >= 0 && r < rows.size()) LogDialog.show(window, rows.get(r));
+            }
+        });
+        table.getInputMap().put(javax.swing.KeyStroke.getKeyStroke("ENTER"), "open");
+        table.getActionMap().put("open", new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                int r = table.getSelectedRow();
+                if (r >= 0 && r < rows.size()) LogDialog.show(window, rows.get(r));
+            }
         });
         detail.setEditable(false);
         detail.setLineWrap(true);
@@ -78,6 +96,16 @@ class LogsPanel extends JPanel {
         split.setResizeWeight(0.8);
         add(filters, BorderLayout.NORTH);
         add(split, BorderLayout.CENTER);
+    }
+
+    /** Shows the whole log line in the box below the table. */
+    private void showDetail(LogEvent ev) {
+        detail.setText(SocWindow.time(ev.time) + "   " + ev.device + "   " + ev.source + "   " + ev.level + "   event " + ev.eventId
+                + (ev.ip != null ? "   address " + ev.ip : "") + (ev.user != null ? "   user " + ev.user : "")
+                + (ev.raw ? "   (loading Windows' readable text...)" : "")
+                + (EventInfo.meaning(ev).isEmpty() ? "" : "\n" + EventInfo.meaning(ev)) + "\n\n" + ev.message
+                + "\n\n(double-click the line for all its properties)");
+        detail.setCaretPosition(0);
     }
 
     /** Reloads the logs that match the filters from the Store (newest first, no limit). */
@@ -96,7 +124,7 @@ class LogsPanel extends JPanel {
             case INFO -> new Color(0x64748B);
             case WARNING -> new Color(0xD97706);
             case ERROR -> new Color(0xDC2626);
-            case CRITICAL -> new Color(0x7F1D1D);
+            case CRITICAL -> com.formdev.flatlaf.FlatLaf.isLafDark() ? new Color(0xF87171) : new Color(0x7F1D1D);   // dark red is unreadable on navy
         };
     }
 

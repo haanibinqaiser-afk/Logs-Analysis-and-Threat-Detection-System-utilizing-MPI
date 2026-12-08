@@ -1,0 +1,23 @@
+title: Root shell opened with sudo
+id: ltde-0015
+status: stable
+description: A user used sudo to start a shell as root, which gives full control of the Linux machine.
+tags:
+    - attack.privilege_escalation
+    - attack.t1548.003
+logsource:
+    product: linux
+    service: sudo
+detection:
+    selection:
+        program: 'sudo'
+        message|contains:
+            - 'COMMAND=/bin/bash'
+            - 'COMMAND=/bin/sh'
+            - 'COMMAND=/usr/bin/bash'
+            - 'COMMAND=/usr/bin/su'
+            - 'COMMAND=/bin/su'
+    condition: selection
+falsepositives:
+    - Administrators doing maintenance
+level: medium

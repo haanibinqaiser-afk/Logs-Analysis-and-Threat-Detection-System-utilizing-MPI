@@ -37,6 +37,7 @@ public final class Parser {
             if (line.startsWith("<Event")) return windows(line, device);
             if (line.charAt(0) == '{') return json(line, device, source);
             if (line.length() > 15 && MONTHS.contains(line.substring(0, 3)) && line.charAt(3) == ' ') return syslog(line, device, source);
+            if (line.length() > 20 && line.charAt(4) == '-' && line.charAt(10) == 'T' && Character.isDigit(line.charAt(0))) return isoSyslog(line, device, source);
             if (Character.isDigit(line.charAt(0)) && line.contains(" [") && line.contains("\"")) return web(line, device, source);
         } catch (RuntimeException badLine) {
             // fall through: a line we cannot understand is still kept as plain text
@@ -51,9 +52,13 @@ public final class Parser {
         e.device = device;
         e.eventId = text(x, "EventID");
         String channel = text(x, "Channel");
+        e.channel = channel;
         e.source = channel == null ? "Windows" : channel.contains("Windows Defender") ? "Defender"
+                : channel.contains("Sysmon") ? "Sysmon"
                 : channel.contains("PowerShell") ? "PowerShell" : channel.contains("TaskScheduler") ? "Task Scheduler"
                 : channel.contains("Firewall") ? "Firewall" : channel.contains("TerminalServices") ? "Remote Desktop" : channel;
+        String record = text(x, "EventRecordID");
+        if (record != null && !record.isEmpty() && record.chars().allMatch(Character::isDigit)) e.recordId = Long.parseLong(record);
         e.time = isoTime(attribute(x, "SystemTime"));
         String level = text(x, "Level");
         e.level = "1".equals(level) ? LogEvent.Level.CRITICAL : "2".equals(level) ? LogEvent.Level.ERROR
@@ -66,10 +71,54 @@ public final class Parser {
             String rdpIp = text(x, "Param3");
             if (rdpIp != null && !rdpIp.isBlank()) e.ip = rdpIp;
         }
+        if ("Sysmon".equals(e.source)) {                    // Sysmon: who ran it, and the address for network events
+            String u = data(x, "User");
+            if (u != null && !u.isBlank()) e.user = u;
+            String dst = data(x, "DestinationIp");
+            if (dst != null && !dst.isBlank()) e.ip = dst;
+        }
         String msg = text(x, "Message");                    // the readable text Windows shows in Event Viewer
-        if (msg == null || msg.isBlank()) msg = "Event " + e.eventId + " " + allData(x);
+        if (msg == null || msg.isBlank()) {                 // raw format (older history): build a text from the event's fields
+            e.raw = x.indexOf("<RenderingInfo") < 0;
+            msg = "Event " + e.eventId + ": " + dataPairs(x);
+        }
         e.message = msg.replaceAll("\\s+", " ").trim();
+        tagWindowsLogin(e, x);
         return e;
+    }
+
+    /** Marks logins for the correlation rules: failed (4625), successful (4624) and remote (network / RDP) logins. */
+    private static void tagWindowsLogin(LogEvent e, String x) {
+        if ("Security".equals(e.source) && "4625".equals(e.eventId)) {
+            e.tag = "auth_fail";
+        } else if ("Security".equals(e.source) && "4624".equals(e.eventId)) {
+            String type = data(x, "LogonType");
+            boolean person = e.user != null && !e.user.endsWith("$") && !e.user.equalsIgnoreCase("ANONYMOUS LOGON")
+                    && !e.user.equalsIgnoreCase("SYSTEM") && !e.user.startsWith("DWM-") && !e.user.startsWith("UMFD-");
+            if (!person) return;
+            e.tag = e.ip != null && ("3".equals(type) || "10".equals(type)) ? "auth_ok_remote" : "auth_ok";
+        } else if ("Remote Desktop".equals(e.source) && "1149".equals(e.eventId)) {
+            e.tag = "auth_ok_remote";
+        }
+    }
+
+    /** "Name: value; Name: value" of all EventData fields (used when Windows' readable message was not loaded). */
+    private static String dataPairs(String x) {
+        StringBuilder sb = new StringBuilder();
+        int i = 0;
+        while ((i = x.indexOf("<Data Name='", i)) >= 0) {
+            int nameEnd = x.indexOf('\'', i + 12), gt = x.indexOf('>', nameEnd);
+            if (nameEnd < 0 || gt < 0) break;
+            String name = x.substring(i + 12, nameEnd);
+            if (x.charAt(gt - 1) == '/') { i = gt; continue; }
+            int end = x.indexOf("</Data>", gt);
+            if (end < 0) break;
+            String v = unescape(x.substring(gt + 1, end)).trim();
+            if (!v.isEmpty() && !v.equals("-")) sb.append(name).append(": ").append(v).append("; ");
+            i = end;
+        }
+        if (sb.length() == 0) return allData(x);
+        return sb.substring(0, sb.length() - 2);
     }
 
     // ------------------------------------------------------------------ JSON line
@@ -84,6 +133,8 @@ public final class Parser {
         String level = jsonField(s, "level");
         e.level = levelOf(level);
         e.eventId = or(jsonField(s, "event"), "");
+        if (e.eventId.equals("login_failed")) e.tag = "auth_fail";
+        else if (e.eventId.equals("login_success") || e.eventId.equals("login_ok")) e.tag = "auth_ok_remote";
         e.ip = jsonField(s, "ip");
         e.user = jsonField(s, "user");
         e.message = or(or(jsonField(s, "msg"), jsonField(s, "message")), s);
@@ -101,7 +152,27 @@ public final class Parser {
         e.source = source;
         e.time = ZonedDateTime.of(java.time.LocalDateTime.parse(p[0] + " " + p[1] + " " + p[2], SYSLOG_TIME),
                 java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
-        String rest = p.length > 4 ? p[4] : "";
+        return syslogBody(e, p.length > 4 ? p[4] : "");
+    }
+
+    /**
+     * Newer Linux systems (Ubuntu 24.04, journalctl -o short-iso) write the time as ISO 8601:
+     * 2026-12-08T10:15:02.123456+00:00 web01 sshd[812]: Failed password for root from 203.0.113.9 port 4022 ssh2
+     */
+    private static LogEvent isoSyslog(String s, String device, String source) {
+        String[] p = s.split("\\s+", 3);                  // time, host, rest
+        LogEvent e = new LogEvent();
+        e.format = "syslog";
+        e.device = device;
+        e.source = source;
+        String t = p[0];
+        if (t.matches(".*[+-]\\d{4}$")) t = t.substring(0, t.length() - 2) + ":" + t.substring(t.length() - 2);   // +0000 -> +00:00
+        e.time = java.time.OffsetDateTime.parse(t).toInstant().toEpochMilli();
+        return syslogBody(e, p.length > 2 ? p[2] : "");
+    }
+
+    /** The part after the time and host: "program[pid]: message" - fills program, message, address, user, level and login tag. */
+    private static LogEvent syslogBody(LogEvent e, String rest) {
         int colon = rest.indexOf(": ");
         String program = colon > 0 ? rest.substring(0, colon) : "";
         e.eventId = program.replaceAll("\\[.*", "");      // "sshd[24200]" -> "sshd"
@@ -113,6 +184,8 @@ public final class Parser {
         String m = e.message.toLowerCase(Locale.ROOT);
         if (m.contains("fail") || m.contains("invalid") || m.contains("refused") || m.contains("break-in")) e.level = LogEvent.Level.WARNING;
         if (m.contains("error")) e.level = LogEvent.Level.ERROR;
+        if (e.message.startsWith("Failed password") || m.contains("authentication failure")) e.tag = "auth_fail";
+        else if (e.message.startsWith("Accepted ")) e.tag = "auth_ok_remote";      // sshd: Accepted password/publickey for bob from ...
         return e;
     }
 

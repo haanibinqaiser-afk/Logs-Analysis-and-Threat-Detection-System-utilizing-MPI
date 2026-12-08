@@ -1,0 +1,29 @@
+title: Shadow copies deleted (ransomware behaviour)
+id: ltde-0003
+status: stable
+description: Windows backup copies (shadow copies) were deleted with vssadmin, wmic or wbadmin. Ransomware does this right before encrypting files so they cannot be restored.
+tags:
+    - attack.impact
+    - attack.t1490
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection_vssadmin:
+        CommandLine|contains|all:
+            - 'vssadmin'
+            - 'delete'
+            - 'shadows'
+    selection_wmic:
+        CommandLine|contains|all:
+            - 'shadowcopy'
+            - 'delete'
+    selection_wbadmin:
+        CommandLine|contains|all:
+            - 'wbadmin'
+            - 'delete'
+            - 'catalog'
+    condition: 1 of selection_*
+falsepositives:
+    - Backup software cleaning up old copies
+level: critical

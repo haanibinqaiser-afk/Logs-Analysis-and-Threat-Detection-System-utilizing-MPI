@@ -41,6 +41,8 @@ import java.util.prefs.Preferences;
 public class SocWindow extends JFrame {
     /** Special job that tells the MPI thread to shut down. */
     public static final Runnable SHUTDOWN = () -> { };
+    /** Special job: stop everything and ask the launcher to start the cluster again (re-adds agents that came back). */
+    public static final Runnable RESTART = () -> { };
     /** How often (seconds) live monitoring asks the devices for new logs; chosen in the header and remembered. */
     static int liveSeconds = Preferences.userRoot().node("ltde").getInt("liveSeconds", 15);
     private static final int[] INTERVALS = {5, 15, 30, 60};
@@ -57,11 +59,14 @@ public class SocWindow extends JFrame {
     private final LogsPanel logsPanel;
     private final AlertsPanel alertsPanel;
     private final SpeedPanel speedPanel;
+    private final CoveragePanel coveragePanel;
     final JTabbedPane tabs = new JTabbedPane();
     private final JLabel status = new JLabel(" ");
     private final JToggleButton pauseButton = new JToggleButton("Pause live");
     private final JButton refreshButton = new JButton("Refresh");
     private final Timer liveTimer = new Timer(liveSeconds * 1000, e -> collectNow());
+    /** Every 10 s: a heartbeat round when nothing else ran, so the Devices tab always shows who is Online / Slow / Offline. */
+    private final Timer heartbeat = new Timer(10_000, e -> heartbeatNow());
     private TrayIcon tray;
     long lastUpdate;     // time of the last finished collection round
 
@@ -69,9 +74,33 @@ public class SocWindow extends JFrame {
     public static void open(Cluster cluster, Consumer<Runnable> mpi) {
         SwingUtilities.invokeLater(() -> {
             UIManager.put("ClassLoader", FlatLaf.class.getClassLoader());   // needed when MPJ loads our classes
-            if (PREFS.getBoolean("dark", false)) FlatDarkLaf.setup(); else FlatLightLaf.setup();
+            applyTheme(PREFS.getBoolean("dark", false));
             new SocWindow(cluster, mpi).setVisible(true);
         });
+    }
+
+    /**
+     * Light theme, or a deep navy dark theme. FlatLaf's own dark theme is a grey (#3C3F41); its colour variables are
+     * replaced here so the dark mode matches the navy header.
+     */
+    static void applyTheme(boolean dark) {
+        if (dark) {
+            FlatLaf.setGlobalExtraDefaults(java.util.Map.of(
+                    "@background", "#0F172A",            // window and panels (slate 900)
+                    "@foreground", "#E2E8F0",            // text
+                    "@componentBackground", "#16213A",   // tables, text fields, lists
+                    "@buttonBackground", "#1E293B",
+                    "@menuBackground", "#0B1222",
+                    "@accentColor", "#3B82F6",           // selection, focus, tab underline
+                    "Table.alternateRowColor", "#131D33",
+                    "TableHeader.background", "#1E293B",
+                    "Component.borderColor", "#334155",
+                    "Separator.foreground", "#334155"));
+            FlatDarkLaf.setup();
+        } else {
+            FlatLaf.setGlobalExtraDefaults(null);
+            FlatLightLaf.setup();
+        }
     }
 
     /** Builds the window (header, five tabs, status bar), then loads the full log history and starts the live timer. */
@@ -80,11 +109,15 @@ public class SocWindow extends JFrame {
         this.cluster = cluster;
         this.mpi = mpi;
         store.setDevices(cluster.devices);
+        cluster.customRules = Sigma.readFolder(java.nio.file.Path.of("rules"));     // the SOC's own Sigma rules (sent to every agent)
+        Db db = Db.open(java.nio.file.Path.of("data"), msg -> SwingUtilities.invokeLater(() -> setStatus(msg)));
+        long[] restored = store.loadSaved(db, 200_000);
         overviewPanel = new OverviewPanel(this);
         devicesPanel = new DevicesPanel(this);
         logsPanel = new LogsPanel(this);
         alertsPanel = new AlertsPanel(this);
         speedPanel = new SpeedPanel(this);
+        coveragePanel = new CoveragePanel(this);
 
         setSize(1300, 820);
         setMinimumSize(new Dimension(1000, 640));
@@ -95,6 +128,8 @@ public class SocWindow extends JFrame {
             @Override
             public void windowClosing(WindowEvent e) {
                 liveTimer.stop();
+                heartbeat.stop();
+                if (store.db != null) store.db.close();
                 mpi.accept(SHUTDOWN);     // the MPI thread stops the agents and exits
                 dispose();
             }
@@ -106,6 +141,8 @@ public class SocWindow extends JFrame {
         tabs.addTab("Alerts", alertsPanel);
         tabs.addTab("Speed Test (MPI)", speedPanel);
         tabs.setToolTipTextAt(4, "Measures how much faster LTDE is when work is split between MPI processes and threads");
+        tabs.addTab("ATT&CK coverage", coveragePanel);
+        tabs.setToolTipTextAt(5, "Which MITRE ATT&CK techniques LTDE's rules detect, and how often each was seen");
 
         JPanel root = new JPanel(new BorderLayout());
         root.add(header(), BorderLayout.NORTH);
@@ -115,8 +152,13 @@ public class SocWindow extends JFrame {
         setContentPane(root);
 
         installTray();
+        if (restored[0] + restored[1] > 0) {
+            setStatus(String.format("Restored from the database: %,d alerts and %,d saved logs of devices not connected now", restored[1], restored[0]));
+        }
         loadHistory();                // first: the whole log history, shared by all MPI processes
         liveTimer.start();            // then every few seconds
+        heartbeat.start();
+        new Timer(30_000, e -> checkOfflineAgents()).start();
         new Timer(1000, e -> updateStatusAge()).start();
         if (Tutorial.firstLaunch()) SwingUtilities.invokeLater(() -> Tutorial.start(this));
     }
@@ -153,13 +195,15 @@ public class SocWindow extends JFrame {
     /** The dark header: title, number of devices and processes, and the buttons (update interval, pause, refresh, import, export, tutorial, theme). */
     private JPanel header() {
         JPanel h = new JPanel(new BorderLayout());
-        h.setBackground(new Color(0x0F172A));
-        h.setBorder(BorderFactory.createEmptyBorder(10, 16, 10, 16));
+        h.setBackground(new Color(0x0B1222));
+        h.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(0x1E293B)),
+                BorderFactory.createEmptyBorder(10, 16, 10, 16)));      // thin line separates it from the dark theme
         int hosts = (int) java.util.Arrays.stream(cluster.devices).map(d -> d.host).distinct().count();
+        String secure = MpiSetup.readKey().isEmpty() || cluster.size == 1 ? "" : " &middot; &#128274; encrypted";
         JLabel title = new JLabel("<html><span style='font-size:15px;color:white'><b>LTDE</b></span>"
                 + "<span style='color:#CBD5E1'> &nbsp;High-Performance Multi-Threaded Log Parsing and Threat Detection Engine</span>"
                 + "<br><span style='color:#94A3B8'>" + hosts + " device(s) &middot; " + cluster.size
-                + " MPI process(es) &middot; SOC server: " + cluster.me.host + " (" + cluster.me.ip + ")</span></html>");
+                + " MPI process(es) &middot; SOC server: " + cluster.me.host + " (" + cluster.me.ip + ")" + secure + "</span></html>");
         h.add(title, BorderLayout.WEST);
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
@@ -215,31 +259,46 @@ public class SocWindow extends JFrame {
      */
     void loadHistory() {
         busy = true;
-        int[][] s = store.historySlices(cluster.devices);
+        boolean[] usable = new boolean[cluster.size];
+        for (int r = 0; r < usable.length; r++) usable[r] = cluster.state[r] != Cluster.State.OFFLINE && !cluster.isDead(r);
+        int[][] s = store.historySlices(cluster.devices, usable);
         int threads = defaultThreads();
-        setStatus("Loading the full log history with " + cluster.size + " MPI process(es) x " + threads
-                + " thread(s) each... (only the first time, it can take a little while)");
+        // Windows needs about 1 ms to render each event, so the history is loaded NEWEST FIRST in three rounds:
+        // the last 24 hours appear within seconds, older logs are added in the background.
+        DateTimeFormatter utc = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(java.time.ZoneOffset.UTC);
+        java.time.Instant now = java.time.Instant.now();
+        String day = utc.format(now.minus(java.time.Duration.ofDays(1))), week = utc.format(now.minus(java.time.Duration.ofDays(7)));
+        String[][] rounds = {{day, null, "the last 24 hours"}, {week, day, "the last 7 days"}, {null, week, "all older logs"}};
+        long[] totals = new long[2];                      // lines, alerts (only used on the GUI thread)
+        setStatus("Loading the newest logs (last 24 hours) with " + cluster.size + " MPI process(es) x " + threads + " thread(s)...");
         mpi.accept(() -> {
             try {
                 long start = System.currentTimeMillis();
-                Analyzer.Result[] results = cluster.history(s[0], s[1], threads);
-                long total = System.currentTimeMillis() - start;
-                SwingUtilities.invokeLater(() -> {
-                    List<Alert> fresh = store.add(results, null);
-                    refreshViews();
-                    long lines = 0;
-                    StringBuilder perRank = new StringBuilder();
-                    for (Analyzer.Result r : results) {
-                        lines += r.lines;
-                        perRank.append(perRank.length() == 0 ? "" : ", ").append("rank ").append(r.rank).append(": ")
-                                .append(String.format("%,d", r.lines));
-                    }
-                    lastUpdate = System.currentTimeMillis();
-                    setStatus(String.format("Full history loaded: %,d log lines and %d alerts in %.1f s (%s)",
-                            lines, fresh.size(), total / 1000.0, perRank));
-                    TimingLog.append("history_loads.csv", "time,processes,threads,lines,alerts,ms",
-                            LocalDateTime.now() + "," + cluster.size + "," + threads + "," + lines + "," + fresh.size() + "," + total);
-                });
+                for (int i = 0; i < rounds.length; i++) {
+                    String[] r = rounds[i];
+                    boolean last = i == rounds.length - 1, older = i > 0;
+                    String next = last ? null : rounds[i + 1][2];
+                    // older rounds use Windows' fast raw format; the readable text is fetched when a log is opened
+                    Analyzer.Result[] results = cluster.history(s[0], s[1], threads, r[0], r[1], older);
+                    long total = System.currentTimeMillis() - start;
+                    SwingUtilities.invokeLater(() -> {
+                        List<Alert> fresh = store.add(results, null, older);
+                        store.updateHealth(cluster);
+                        refreshViews();
+                        for (Analyzer.Result x : results) totals[0] += x.lines;
+                        totals[1] += fresh.size();
+                        lastUpdate = System.currentTimeMillis();
+                        if (!last) {
+                            setStatus(String.format("%,d log lines loaded (%s) in %.1f s - now loading %s in the background...",
+                                    totals[0], r[2], total / 1000.0, next));
+                        } else {
+                            setStatus(String.format("Full history loaded: %,d log lines and %d alerts in %.1f s",
+                                    totals[0], totals[1], total / 1000.0));
+                            TimingLog.append("history_loads.csv", "time,processes,threads,lines,alerts,ms",
+                                    LocalDateTime.now() + "," + cluster.size + "," + threads + "," + totals[0] + "," + totals[1] + "," + total);
+                        }
+                    });
+                }
             } catch (Exception ex) {
                 SwingUtilities.invokeLater(() -> setStatus("Loading the history failed: " + ex));
             } finally {
@@ -256,10 +315,11 @@ public class SocWindow extends JFrame {
         mpi.accept(() -> {
             try {
                 long start = System.currentTimeMillis();
-                Analyzer.Result[] results = cluster.collect(mask, 4);
+                Analyzer.Result[] results = cluster.collect(mask, 4, Math.max(30_000L, liveSeconds * 2000L));
                 long total = System.currentTimeMillis() - start;
                 SwingUtilities.invokeLater(() -> {
                     List<Alert> fresh = store.add(results, null);
+                    store.updateHealth(cluster);
                     long lines = 0, maxCompute = 0;
                     int devices = 0;
                     for (Analyzer.Result r : results) {
@@ -274,8 +334,11 @@ public class SocWindow extends JFrame {
                         overviewPanel.refresh();
                     }
                     lastUpdate = System.currentTimeMillis();
-                    setStatus(String.format("%d device(s) answered: %,d new log lines, %d new alerts, MPI round %d ms   |   %,d logs and %,d alerts stored",
-                            devices, lines, fresh.size(), total, store.totalEvents(), store.totalAlerts()));
+                    int missing = 0;
+                    for (Analyzer.Result r : results) if (r.missing) missing++;
+                    setStatus(String.format("%d device(s) answered%s: %,d new log lines, %d new alerts, MPI round %d ms   |   %,d logs and %,d alerts stored",
+                            devices, missing > 0 ? " (" + missing + " did not answer in time)" : "", lines, fresh.size(), total,
+                            store.totalEvents(), store.totalAlerts()));
                     notifyUser(fresh);
                     TimingLog.collection(devices, lines, fresh.size(), total, maxCompute);
                 });
@@ -327,9 +390,15 @@ public class SocWindow extends JFrame {
             long[] ms = new long[1];
             analyze(data, name, cluster.size, defaultThreads(), true, results -> {
                 List<Alert> fresh = store.add(results, name);
+                store.updateHealth(cluster);
                 refreshViews();
                 long lines = 0;
-                for (Analyzer.Result r : results) lines += r.lines;
+                int redone = 0;
+                for (Analyzer.Result r : results) {
+                    lines += r.lines;
+                    if (r.rerunBy != null) redone++;
+                }
+                if (redone > 0) setStatus(redone + " process(es) did not answer; their pieces were analysed again by the SOC server.");
                 setStatus(String.format("Imported %s: %,d lines, %d alerts in %,d ms (split between %d MPI processes x %d threads)",
                         name, lines, fresh.size(), ms[0], cluster.size, defaultThreads()));
                 JOptionPane.showMessageDialog(this, String.format("Imported %s%n%n%,d log lines, %d alerts.%nIt appears as device \"Imported: %s\".",
@@ -381,13 +450,113 @@ public class SocWindow extends JFrame {
         devicesPanel.refresh();
         logsPanel.refresh();
         alertsPanel.refresh();
+        coveragePanel.refresh();
+    }
+
+    // ------------------------------------------------------------------ fault tolerance, response actions, raw logs
+
+    /** Heartbeat round (only when no other round ran for 10 s): shows who is Online / Slow / Offline. */
+    private void heartbeatNow() {
+        if (busy || cluster.size == 1 || System.currentTimeMillis() - cluster.lastRoundEnd < 9_000) return;
+        busy = true;
+        mpi.accept(() -> {
+            try {
+                cluster.ping();
+                SwingUtilities.invokeLater(() -> {
+                    store.updateHealth(cluster);
+                    devicesPanel.refresh();
+                    overviewPanel.refresh();
+                });
+            } catch (Exception ignored) {
+            } finally {
+                busy = false;
+            }
+        });
+    }
+
+    /** Offline devices: does their agent (daemon) answer again? Then they can be re-added with Restart cluster. */
+    private void checkOfflineAgents() {
+        java.util.Map<String, String> offline = store.offlineDevices();
+        if (offline.isEmpty()) return;
+        new Thread(() -> offline.forEach((host, ip) -> {
+            if (MpiSetup.daemonRunning(ip)) SwingUtilities.invokeLater(() -> {
+                store.markAgentBack(host);
+                devicesPanel.refresh();
+            });
+        }), "agent check").start();
+    }
+
+    /** Stops the cluster and asks the launcher to start it again with every agent that is reachable now. */
+    void restartCluster() {
+        int ok = JOptionPane.showConfirmDialog(this, "<html>Restart the MPI cluster?<br><br>LTDE closes and the launcher starts it again with every "
+                + "agent that answers now - devices that were offline and came back are added again.<br>Alerts and their status are kept "
+                + "(they are saved in the database).</html>", "Restart cluster", JOptionPane.OK_CANCEL_OPTION);
+        if (ok != JOptionPane.OK_OPTION) return;
+        liveTimer.stop();
+        heartbeat.stop();
+        if (store.db != null) store.db.close();
+        mpi.accept(RESTART);
+        dispose();
+    }
+
+    /** The rank that runs on that computer (its collector rank), or -1. */
+    int rankOf(String host) {
+        for (DeviceInfo d : cluster.devices) if (d.host.equals(host) && d.collector) return d.rank;
+        return -1;
+    }
+
+    /** Sends a response action to the computer's MPI process; the answer is given to {@code done} on the GUI thread. */
+    void respond(String host, String action, String target, Consumer<String> done) {
+        int r = rankOf(host);
+        if (r < 0) {
+            done.accept("Not done: " + host + " is not connected in this session.");
+            return;
+        }
+        mpi.accept(() -> {
+            String reply;
+            try {
+                Analyzer.Result res = cluster.respond(r, action, target);
+                reply = res.missing ? "No answer from " + host + " (offline?) - nothing was confirmed." : res.reply != null ? res.reply : res.error;
+            } catch (Exception e) {
+                reply = "Failed: " + e;
+            }
+            String text = reply;
+            if (store.db != null) store.db.logAction(host, action, target, text, System.getProperty("user.name"));
+            SwingUtilities.invokeLater(() -> done.accept(text));
+        });
+    }
+
+    /** Fetches Windows' readable message for a log that was loaded in the fast raw format, then calls {@code done}. */
+    void render(LogEvent e, Runnable done) {
+        int r = rankOf(e.device);
+        if (r < 0 || e.recordId <= 0 || e.channel == null) return;
+        mpi.accept(() -> {
+            try {
+                Analyzer.Result res = cluster.render(r, e.channel, new long[]{e.recordId});
+                String msg = res.rendered == null ? null : res.rendered.get(e.recordId);
+                if (msg != null) {
+                    SwingUtilities.invokeLater(() -> {
+                        e.message = msg;
+                        e.raw = false;
+                        if (store.db != null) store.db.updateMessage(e);
+                        done.run();
+                    });
+                }
+            } catch (Exception ignored) { }
+        });
+    }
+
+    /** Reloads the custom Sigma rules from the rules folder (sent to every agent with the next order). */
+    java.util.List<String> reloadRules() {
+        cluster.customRules = Sigma.readFolder(java.nio.file.Path.of("rules"));
+        return Sigma.setCustom(cluster.customRules);
     }
 
     /** Switches between the light and dark theme and remembers the choice. */
     private void toggleTheme() {
         boolean dark = !FlatLaf.isLafDark();
         PREFS.putBoolean("dark", dark);
-        if (dark) FlatDarkLaf.setup(); else FlatLightLaf.setup();
+        applyTheme(dark);
         FlatLaf.updateUI();
     }
 
@@ -395,8 +564,8 @@ public class SocWindow extends JFrame {
     private void notifyUser(List<Alert> fresh) {
         if (tray == null) return;
         for (Alert a : fresh) {
-            if (a.threat.severity.ordinal() >= Threat.Severity.HIGH.ordinal()) {
-                tray.displayMessage(a.threat.title + " on " + a.device, a.details, TrayIcon.MessageType.WARNING);
+            if (a.severity.ordinal() >= Threat.Severity.HIGH.ordinal()) {
+                tray.displayMessage(a.title + " on " + a.device, a.details, TrayIcon.MessageType.WARNING);
                 return;   // one notification per round is enough
             }
         }

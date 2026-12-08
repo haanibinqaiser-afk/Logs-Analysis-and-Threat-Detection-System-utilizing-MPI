@@ -47,10 +47,11 @@ public final class ExportImport {
     /** Writes alerts as a CSV file, including the advice for each threat. */
     public static int alertsToCsv(Path file, List<Alert> alerts) throws Exception {
         try (BufferedWriter w = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-            w.write("time,device,severity,threat,who,details,advice\n");
+            w.write("time,device,severity,threat,tactic,technique,status,assignee,who,details,advice,notes\n");
             for (Alert a : alerts) {
-                w.write(String.join(",", Instant.ofEpochMilli(a.time).toString(), csv(a.device), a.threat.severity.name(),
-                        csv(a.threat.title), csv(a.who), csv(a.details), csv(a.threat.advice)) + "\n");
+                w.write(String.join(",", Instant.ofEpochMilli(a.time).toString(), csv(a.device), a.severity.name(),
+                        csv(a.title), csv(a.tactic), csv(a.technique), a.status.name(), csv(a.assignee), csv(a.who),
+                        csv(a.details), csv(a.advice), csv(a.notes)) + "\n");
             }
         }
         return alerts.size();

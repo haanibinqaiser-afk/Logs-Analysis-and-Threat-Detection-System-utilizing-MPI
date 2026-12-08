@@ -1,0 +1,22 @@
+title: Successful SSH login as root
+id: ltde-0017
+status: stable
+description: Someone logged in over SSH directly as root. Direct root login should normally be disabled.
+tags:
+    - attack.initial_access
+    - attack.t1078.003
+    - attack.lateral_movement
+    - attack.t1021.004
+logsource:
+    product: linux
+    service: sshd
+detection:
+    selection:
+        program: 'sshd'
+        message|startswith:
+            - 'Accepted password for root '
+            - 'Accepted publickey for root '
+    condition: selection
+falsepositives:
+    - Automation that still logs in as root
+level: high

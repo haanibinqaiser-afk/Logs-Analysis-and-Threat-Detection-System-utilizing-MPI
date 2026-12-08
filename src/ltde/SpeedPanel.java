@@ -205,7 +205,10 @@ class SpeedPanel extends JPanel {
         List<Job> jobs = new ArrayList<>();
         jobs.add(new Job(window.cluster.size, maxThreads, "warm-up"));
         jobs.add(new Job(1, 1, ""));
-        for (int p = 1; p <= window.cluster.size; p++) {
+        TreeSet<Integer> processCounts = new TreeSet<>();          // every count up to 16, then doubling (a 100-process stress cluster)
+        for (int p = 1; p <= window.cluster.size; p = p < 16 ? p + 1 : p * 2) processCounts.add(p);
+        processCounts.add(window.cluster.size);
+        for (int p : processCounts) {
             for (int t : threadCounts) if (!(p == 1 && t == 1)) jobs.add(new Job(p, t, ""));
         }
         clearResults();
@@ -401,13 +404,13 @@ class SpeedPanel extends JPanel {
     /** Short description of a result: equal fingerprints = the runs found exactly the same things. */
     private static String fingerprint(Analyzer.Result[] results) {
         long lines = 0, failed = 0;
-        int[] threats = new int[Threat.values().length];
+        java.util.TreeMap<String, Integer> threats = new java.util.TreeMap<>();
         for (Analyzer.Result r : results) {
             lines += r.lines;
-            for (Alert a : r.alerts) threats[a.threat.ordinal()]++;
+            for (Alert a : r.alerts) threats.merge(a.title, 1, Integer::sum);
             for (int k : r.failedLogins.values()) failed += k;
         }
-        return lines + "|" + failed + "|" + Arrays.toString(threats);
+        return lines + "|" + failed + "|" + threats;
     }
 
     /** Speed-up per setting: blue bar = measured, dark line = perfect speed-up for that many workers. */
