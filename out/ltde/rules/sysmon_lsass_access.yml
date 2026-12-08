@@ -1,0 +1,32 @@
+title: A program read the memory of LSASS (password store)
+id: ltde-0008
+status: stable
+description: Sysmon saw a program open the LSASS process with rights that allow reading its memory, where Windows keeps password hashes.
+tags:
+    - attack.credential_access
+    - attack.t1003.001
+logsource:
+    category: process_access
+    product: windows
+detection:
+    selection:
+        TargetImage|endswith: '\lsass.exe'
+        GrantedAccess:
+            - '0x1010'
+            - '0x1410'
+            - '0x1438'
+            - '0x143a'
+            - '0x1fffff'
+    filter_known:
+        SourceImage|endswith:
+            - '\MsMpEng.exe'
+            - '\wmiprvse.exe'
+            - '\taskmgr.exe'
+            - '\procexp64.exe'
+            - '\svchost.exe'
+            - '\csrss.exe'
+            - '\wininit.exe'
+    condition: selection and not filter_known
+falsepositives:
+    - Security products not in the filter list
+level: high

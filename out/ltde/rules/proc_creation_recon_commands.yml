@@ -1,0 +1,36 @@
+title: Account and system discovery commands
+id: ltde-0005
+status: stable
+description: Commands that list users, administrators, domain trusts or system details were run. Attackers run these right after getting in to see where they are.
+tags:
+    - attack.discovery
+    - attack.t1087
+    - attack.t1033
+    - attack.t1482
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection_whoami:
+        Image|endswith: '\whoami.exe'
+        CommandLine|contains:
+            - '/all'
+            - '/priv'
+            - '/groups'
+    selection_net:
+        Image|endswith:
+            - '\net.exe'
+            - '\net1.exe'
+        CommandLine|contains:
+            - 'localgroup administrators'
+            - 'group "domain admins"'
+            - 'user /domain'
+    selection_nltest:
+        Image|endswith: '\nltest.exe'
+        CommandLine|contains:
+            - '/domain_trusts'
+            - '/dclist'
+    condition: 1 of selection_*
+falsepositives:
+    - Administrators and IT scripts
+level: low

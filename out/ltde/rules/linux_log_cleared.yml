@@ -1,0 +1,21 @@
+title: Linux logs or shell history erased
+id: ltde-0018
+status: stable
+description: A command that empties log files or the shell history was run (seen in sudo or audit logs). Attackers do this to hide what they did.
+tags:
+    - attack.defense_evasion
+    - attack.t1070.002
+logsource:
+    product: linux
+detection:
+    keywords:
+        - 'rm -rf /var/log'
+        - 'truncate -s 0 /var/log'
+        - '> /var/log/auth.log'
+        - 'history -c'
+        - 'unset HISTFILE'
+        - 'shred /var/log'
+    condition: keywords
+falsepositives:
+    - Log rotation scripts written by administrators
+level: high

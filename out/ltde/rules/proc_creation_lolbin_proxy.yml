@@ -1,0 +1,34 @@
+title: Windows program misused to run remote or script code
+id: ltde-0004
+status: stable
+description: mshta, rundll32 or regsvr32 (built-in Windows programs) were used to run JavaScript/VBScript or code from a web address - a known trick to bypass application whitelisting.
+tags:
+    - attack.defense_evasion
+    - attack.t1218
+    - attack.t1218.005
+    - attack.t1218.010
+    - attack.t1218.011
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection_mshta:
+        Image|endswith: '\mshta.exe'
+        CommandLine|contains:
+            - 'http'
+            - 'javascript:'
+            - 'vbscript:'
+    selection_rundll32:
+        Image|endswith: '\rundll32.exe'
+        CommandLine|contains:
+            - 'javascript:'
+            - 'mshtml,RunHTMLApplication'
+    selection_regsvr32:
+        Image|endswith: '\regsvr32.exe'
+        CommandLine|contains|all:
+            - '/i:'
+            - 'scrobj'
+    condition: 1 of selection_*
+falsepositives:
+    - Very rare legitimate installers
+level: high

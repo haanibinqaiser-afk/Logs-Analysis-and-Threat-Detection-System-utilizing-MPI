@@ -1,0 +1,24 @@
+title: Program added to start automatically (Run key)
+id: ltde-0009
+status: stable
+description: Sysmon saw a value written to a Windows Run / RunOnce registry key, so a program will start at every sign-in.
+tags:
+    - attack.persistence
+    - attack.t1547.001
+logsource:
+    category: registry_set
+    product: windows
+detection:
+    selection:
+        TargetObject|contains:
+            - '\CurrentVersion\Run\'
+            - '\CurrentVersion\RunOnce\'
+            - '\CurrentVersion\Policies\Explorer\Run\'
+    filter_installers:
+        Image|endswith:
+            - '\msiexec.exe'
+            - '\OneDriveSetup.exe'
+    condition: selection and not filter_installers
+falsepositives:
+    - Software installers and updaters
+level: medium

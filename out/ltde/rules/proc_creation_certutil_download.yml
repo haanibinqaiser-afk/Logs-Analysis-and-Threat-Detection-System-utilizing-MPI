@@ -1,0 +1,22 @@
+title: Certutil used to download a file
+id: ltde-0002
+status: stable
+description: The Windows certificate tool certutil.exe was used to download a file from the internet, a common way for attackers to bring their tools onto a PC.
+tags:
+    - attack.command_and_control
+    - attack.t1105
+logsource:
+    category: process_creation
+    product: windows
+detection:
+    selection:
+        Image|endswith: '\certutil.exe'
+        CommandLine|contains:
+            - 'urlcache'
+            - 'verifyctl'
+            - 'http://'
+            - 'https://'
+    condition: selection
+falsepositives:
+    - Rare administrative use
+level: high

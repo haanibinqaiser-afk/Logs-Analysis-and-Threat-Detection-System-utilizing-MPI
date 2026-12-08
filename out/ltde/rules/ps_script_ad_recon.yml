@@ -1,0 +1,23 @@
+title: PowerShell Active Directory reconnaissance
+id: ltde-0013
+status: stable
+description: A PowerShell script used tools or commands that map out users, groups and computers of the domain (BloodHound/SharpHound, PowerView).
+tags:
+    - attack.discovery
+    - attack.t1087.002
+logsource:
+    product: windows
+    category: ps_script
+detection:
+    selection:
+        ScriptBlockText|contains:
+            - 'Invoke-BloodHound'
+            - 'SharpHound'
+            - 'Get-DomainUser'
+            - 'Get-NetGroupMember'
+            - 'Invoke-ShareFinder'
+            - 'Find-LocalAdminAccess'
+    condition: selection
+falsepositives:
+    - Authorised security assessments
+level: high

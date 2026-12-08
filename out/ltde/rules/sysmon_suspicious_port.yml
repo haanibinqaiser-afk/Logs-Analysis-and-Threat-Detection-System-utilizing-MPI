@@ -1,0 +1,30 @@
+title: Script host connected to a typical attacker port
+id: ltde-0010
+status: stable
+description: PowerShell, cmd or a script host opened a network connection to a port that remote-control tools (Metasploit, netcat shells) typically use.
+tags:
+    - attack.command_and_control
+    - attack.t1571
+logsource:
+    category: network_connection
+    product: windows
+detection:
+    selection:
+        Image|endswith:
+            - '\powershell.exe'
+            - '\pwsh.exe'
+            - '\cmd.exe'
+            - '\wscript.exe'
+            - '\cscript.exe'
+            - '\rundll32.exe'
+        DestinationPort:
+            - '4444'
+            - '4445'
+            - '1337'
+            - '31337'
+            - '6666'
+            - '9001'
+    condition: selection
+falsepositives:
+    - Developers testing on these ports
+level: high
